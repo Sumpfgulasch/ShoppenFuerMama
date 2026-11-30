@@ -82,6 +82,8 @@ export interface GameState {
   holdUntil: number;
   /** Spielzeit, zu der der Kontoauszug erscheint (0 = Monatsende noch nicht erreicht) */
   monthEndAt: number;
+  /** Nach einer Aufgabe: Die Pause ersetzt den Rest des Ereignistags, danach beginnt direkt der nächste Tag. */
+  skipRestOfDay: boolean;
   calSel: number | null; calMonth: number;
   /** Nachricht, über der die Trennlinie „Neue Nachrichten“ steht */
   chatDivider: number | null;
@@ -122,7 +124,7 @@ export function after(sec: number, fn: () => void) { S.timers.push({ at: S.clock
 /** Kalender für ein paar Sekunden anhalten, damit der Spieler durchatmen und lesen kann. */
 export function hold(sec: number) { S.holdUntil = Math.max(S.holdUntil, S.clock + sec); }
 /** Pause nach jeder erledigten Aufgabe, bevor die Tage weiterlaufen */
-export const AFTER_TASK_HOLD = 8;
+export const AFTER_TASK_HOLD = 6;
 /** Pause zwischen Bestellen und Bank-Push und zwischen Bank-Push und Mamas Antwort */
 export const BANK_DELAY = 1;
 export const REACT_DELAY = 4;
@@ -139,7 +141,7 @@ export function newGame() {
     funk: { datenautomatik: true, sperre: false, tarif: 'FunkFix Basic (alter Vertrag)' },
     flags: {},
     phoneApp: 'home', browserPage: 'start', history: [], computerApp: 'browser',
-    openMail: null, openPaper: null, papersOpen: false, finePrint: null, thanks: null, holdUntil: 0, monthEndAt: 0,
+    openMail: null, openPaper: null, papersOpen: false, finePrint: null, thanks: null, holdUntil: 0, monthEndAt: 0, skipRestOfDay: false,
     calSel: null, calMonth: 1, chatDivider: null,
   };
   credit(HOUSEHOLD, 'Haushaltsgeld (Miete ist schon weg)', false);
@@ -305,6 +307,7 @@ export function closeDecision(id: string) {
   if (i < 0) return false;
   S.decisions.splice(i, 1);
   hold(AFTER_TASK_HOLD);
+  S.skipRestOfDay = true;
   invalidate('top', 'computer', 'papers');
   return true;
 }
@@ -387,6 +390,11 @@ export function tick(dt: number) {
   if (busy()) return;
 
   // Leerlauf: Die Tage vergehen.
+  // Die Pause nach einer Aufgabe zählt als Rest des Ereignistags.
+  if (S.skipRestOfDay) {
+    S.skipRestOfDay = false;
+    S.t = Math.max(S.t, Math.min(S.lastDay, MONTH_DAYS) * DAY_SECONDS - 0.001);
+  }
   // Nichts mehr geplant in diesem Monat? Dann laufen die Tage schnell (stille Abbuchungen poppen kurz hintereinander auf).
   const monthEnd = abs(S.month, MONTH_DAYS);
   const quiet = !S.scheduled.some((x) => x.abs <= monthEnd) && !debitPending(monthEnd);
