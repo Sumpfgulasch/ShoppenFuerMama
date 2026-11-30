@@ -666,30 +666,30 @@ G.hooks.setupMonth = (m: number) => {
     });
     // Ruhiger Einstieg: ein paar Tage zum Umschauen. Ab Mamas erster Nachricht steht der
     // Kalender; nach einer Atempause kommt die erste Aufgabe noch am selben Tag.
-    G.at(1, 5, () => {
+    G.at(1, 4, () => {
       G.mama('Guten Morgen mein Schatz ☀️💖 Du bist doch mein kleines Tech-Genie 🤓 Ich schick dir heute ein paar Sachen, ok? 😘😘');
       G.hold(10);
     });
-    scheduleSimple(SIMPLE.food, 1, 5);
-    scheduleSimple(SIMPLE.gift, 1, 8);
-    // Zwischen allen Ereignissen liegen mindestens 3 Tage.
-    scheduleAbo(ABOS[0], 1, 11, 29);
-    flavor(1, 14, 0); // Kettenbrief
-    scheduleHandy(1, 17);
-    scheduleRate(RATEN[0], 1, 20);
-    scheduleShop(SHOPS[0], 1, 23, 1);
-    scheduleFunkLetter(1, 26);
-    flavor(1, 29, 3); // Sprachnachricht – oder stattdessen „Die Werbung nervt!“
+    // Zwischen allen Ereignissen liegen 2 Tage. Nach dem letzten laufen die Tage schnell bis zum Zahltag.
+    scheduleSimple(SIMPLE.food, 1, 4);
+    scheduleSimple(SIMPLE.gift, 1, 6);
+    scheduleAbo(ABOS[0], 1, 8, 18);
+    scheduleHandy(1, 10);
+    flavor(1, 12, 0); // Kettenbrief
+    scheduleRate(RATEN[0], 1, 14);
+    scheduleFunkLetter(1, 16);
+    flavor(1, 18, 3); // Sprachnachricht – oder stattdessen „Die Werbung nervt!“
   } else {
+    // Die Latschen kommen in Monat 2, danach die anderen Billig-Shop-Varianten.
     const v = (m - 1) % 3;
-    // Zwischen allen Ereignissen liegen mindestens 3 Tage.
-    scheduleSimple(SIMPLE.food, m, 4);
-    scheduleAbo(ABOS[v], m, 7, 19);
-    flavor(m, 10, m * 3);
-    scheduleRate(RATEN[v], m, 13);
-    scheduleShop(SHOPS[v], m, 16, 13);
-    flavor(m, 19, m * 3 + 1); // oder stattdessen „Die Werbung nervt!“
-    flavor(m, 22, m * 3 + 2);
+    const shop = SHOPS[(m - 2) % SHOPS.length];
     if (m === 2) G.at(m, 1, () => { G.mama('Neuer Monat, neues Ich!!! 🌱✨ Sunny sagt, diesen Monat manifestieren wir Fülle 💸💸'); G.hold(7); });
+    scheduleSimple(SIMPLE.food, m, 3);
+    scheduleAbo(ABOS[v], m, 5, 15);
+    flavor(m, 7, m * 3);
+    scheduleShop(shop, m, 9, 7);
+    scheduleRate(RATEN[v], m, 11);
+    flavor(m, 13, m * 3 + 1);
+    flavor(m, 15, m * 3 + 2); // oder stattdessen „Die Werbung nervt!“
   }
 };

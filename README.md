@@ -20,7 +20,7 @@ npm run build    # statische Seite in dist/
 
 | Datei | Inhalt |
 | --- | --- |
-| `src/game.ts` | Spielkern: Uhr (4 s = 1 Tag, nur im Leerlauf), Geld, Herzen, Verträge, immer nur eine Aufgabe mit 60-s-Balken ab Öffnen des Links |
+| `src/game.ts` | Spielkern: Uhr (5 s = 1 Tag, nur im Leerlauf; nach dem letzten Ereignis schnell bis Monatsende), Geld, Herzen, Verträge, immer nur eine Aufgabe mit 60-s-Balken ab Öffnen des Links |
 | `src/sound.ts` | Alle Sounds, live erzeugt mit Web Audio |
 | `src/events.ts` | Ereignisse, Folgeereignisse und ihre Webseiten, Monatsplan |
 | `src/ui.ts` | Schreibtisch, Smartphone (WhatsApp, Banking, Kalender), Computer (Browser, Mail), Papierstapel, Overlays |

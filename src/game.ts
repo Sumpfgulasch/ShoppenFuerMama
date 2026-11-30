@@ -3,8 +3,10 @@ import { euro, round2, clamp } from './util';
 
 import { sfx } from './sound';
 
-/** Ein Tag dauert 4 s – aber nur im Leerlauf. Während einer Aufgabe steht der Kalender. */
-export const DAY_SECONDS = 4;
+/** Ein Tag dauert 5 s – aber nur im Leerlauf. Während einer Aufgabe steht der Kalender. */
+export const DAY_SECONDS = 5;
+/** Nach dem letzten Ereignis des Monats rasen die Tage bis zum Zahltag. */
+export const FAST_DAY_SECONDS = 0.8;
 export const MONTH_DAYS = 30;
 export const HOUSEHOLD = 300;
 /** Zeit ab dem Öffnen des Links */
@@ -373,7 +375,10 @@ export function tick(dt: number) {
   if (busy()) return;
 
   // Leerlauf: Die Tage vergehen.
-  S.t = Math.min(S.t + dt, MONTH_DAYS * DAY_SECONDS);
+  // Nichts mehr geplant in diesem Monat? Dann laufen die Tage schnell (stille Abbuchungen poppen kurz hintereinander auf).
+  const monthEnd = abs(S.month, MONTH_DAYS);
+  const quiet = !S.scheduled.some((x) => x.abs <= monthEnd);
+  S.t = Math.min(S.t + dt * (quiet ? DAY_SECONDS / FAST_DAY_SECONDS : 1), MONTH_DAYS * DAY_SECONDS);
   const day = Math.min(MONTH_DAYS, Math.floor(S.t / DAY_SECONDS) + 1);
   while (S.lastDay < day && !S.over && !S.decisions.length) {
     S.lastDay++;
