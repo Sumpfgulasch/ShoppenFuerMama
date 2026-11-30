@@ -307,16 +307,18 @@ export function openPage(page: string) {
   // Der Zeitbalken einer Aufgabe startet erst, wenn ihre Seite geöffnet wird.
   for (const d of S.decisions) if (d.page === page && !d.opened) { d.opened = true; d.nagIdx = 0; invalidate('top'); }
   hooks.ping();
-  invalidate('computer');
+  invalidate('computer', 'top');
 }
 export function back() {
   const p = S.history.pop();
   if (p) { S.browserPage = p; S.finePrint = null; invalidate('computer'); }
 }
-export function openFine(title: string, body: string) { S.finePrint = { title, body }; invalidate('computer'); }
-export function closeFine() { S.finePrint = null; invalidate('computer'); }
+export function openFine(title: string, body: string) { S.finePrint = { title, body }; invalidate('computer', 'top'); }
+export function closeFine() { S.finePrint = null; invalidate('computer', 'top'); }
 
 // ---------- Zeit ----------
+/** Beim Lesen (Kleingedrucktes, Posteingang) steht die Zeit komplett. */
+export const isReading = () => !!S.finePrint || S.computerApp === 'mail';
 /** Drängeln, wenn der Link noch nicht geöffnet wurde (Sekunden seit Eingang) */
 const NAGS_UNOPENED: [number, string][] = [
   [20, 'Timmy? Hast du meine Nachricht gesehen? 🙂👀'],
@@ -337,14 +339,14 @@ export function tick(dt: number) {
   for (const d of [...S.decisions]) {
     let timedOut = false;
     if (!d.opened) {
-      d.wait += dt;
+      if (!isReading()) d.wait += dt;
       while (d.nagIdx < NAGS_UNOPENED.length && d.wait >= NAGS_UNOPENED[d.nagIdx][0]) mama(NAGS_UNOPENED[d.nagIdx++][1], { nag: true });
       if (d.wait >= UNOPENED_SECONDS) {
         mama('Du antwortest ja nicht... Dann mach ich das eben selbst!! 😤💅 Ich nehm einfach das Beste!');
         timedOut = true;
       }
     } else {
-      if (!S.finePrint) d.elapsed += dt; // Kleingedrucktes lesen hält die Zeit an
+      if (!isReading()) d.elapsed += dt; // Lesen hält die Zeit an
       while (d.nagIdx < NAGS_OPENED.length && d.elapsed >= NAGS_OPENED[d.nagIdx][0]) mama(NAGS_OPENED[d.nagIdx++][1], { nag: true });
       if (d.elapsed >= d.duration) {
         mama('Dann mach ich das eben selbst!! 😤💅 Ich nehm einfach das Beste!');
@@ -365,7 +367,7 @@ export function tick(dt: number) {
     due.forEach((x) => x.fn());
   }
 
-  const busy = () => S.decisions.length > 0 || S.over || S.clock < S.holdUntil;
+  const busy = () => S.decisions.length > 0 || S.over || S.clock < S.holdUntil || isReading();
   if (busy()) return;
   runDue();
   if (busy()) return;

@@ -73,7 +73,7 @@ const ABOS: AboCfg[] = [
   },
 ];
 const aboState = (key: string) =>
-  (S.flags['abo:' + key] ??= { tab: 'angebote', followUp: false, plan: 'none' }) as { tab: string; followUp: boolean; plan: string };
+  (S.flags['abo:' + key] ??= { tab: 'angebote', followUp: false, plan: 'none', followAbs: 0 }) as { tab: string; followUp: boolean; plan: string; followAbs: number };
 const currentAbo = (key: string) => [...S.contracts].reverse().find((c) => c.key === key && !c.ended);
 
 for (const cfg of ABOS) {
@@ -84,7 +84,9 @@ for (const cfg of ABOS) {
   });
 }
 
-function scheduleAbo(cfg: AboCfg, month: number, day: number) {
+/** followDay: Tag, an dem bei „kostenlos mit Werbung“ das Folgeereignis kommt (statt einer Plaudernachricht). */
+function scheduleAbo(cfg: AboCfg, month: number, day: number, followDay: number) {
+  aboState(cfg.key).followAbs = G.abs(month, followDay);
   G.at(month, day, () => {
     if (currentAbo(cfg.key)) { G.mama(`Zum Glück hab ich ${cfg.name} schon 😌✨`); return; }
     const st = aboState(cfg.key);
@@ -112,7 +114,10 @@ function chooseAbo(cfg: AboCfg, opt: 'free' | 'premium' | 'trial' | 'no', via: V
     st.plan = 'free';
     thanksAbo(via, cfg, `Willkommen bei ${cfg.name}!`, 'Du nutzt jetzt die kostenlose Version mit Werbung.');
     react(cfg.freeYes);
-    G.inDays(7, () => adsFollowUp(cfg)); // Folgeereignis: „Die Werbung nervt!“
+    // Folgeereignis „Die Werbung nervt!“ belegt ein festes Zeitfenster; die Plaudernachricht dort entfällt.
+    const at = Math.max(st.followAbs, G.nowAbs() + 3);
+    S.flags['slot:' + at] = true;
+    G.atAbs(at, () => adsFollowUp(cfg));
   } else if (opt === 'premium') {
     st.plan = 'premium';
     G.pay(cfg.price, `${cfg.name} Premium`);
@@ -218,11 +223,11 @@ interface HandyOffer { k: 'A' | 'B' | 'C'; tag: string; big: string; sub: string
 const HANDY: HandyOffer[] = [
   // A schreit am lautesten und ist am teuersten, C wirkt unscheinbar und ist am günstigsten.
   { k: 'A', tag: 'Top-Handy für nur', big: '1 €*', sub: 'Das neue Phonix 15 Pro', star: true, look: 'hero', badge: '🔥 MEGA-DEAL · NUR HEUTE 🔥',
-    fine: 'Nur in Verbindung mit Tarif „FunkFix Max“: 54,99 €/Monat, Mindestlaufzeit 24 Monate. Einmalige Anschlussgebühr 79,99 €, fällig mit der ersten Monatsrechnung. Gerätepreis 1,00 €. Gesamtkosten über 24 Monate: 1.400,74 €. Die Abbuchung erfolgt monatlich am 15.' },
+    fine: 'Nur in Verbindung mit Tarif „FunkFix Max“: 54,99 €/Monat, Mindestlaufzeit 24 Monate. Einmalige Anschlussgebühr 79,99 €, fällig mit der ersten Monatsrechnung. Gerätepreis 1,00 €. Gesamtkosten über 24 Monate: 1.400,74 €. Die Abbuchung erfolgt monatlich am 24.' },
   { k: 'B', tag: 'Nur', big: '9,99 €*', sub: 'im Monat · Phonix 15', star: true, look: 'normal',
-    fine: 'Tarif „FunkFix Smart“: 9,99 €/Monat in Monat 1–6, ab Monat 7: 39,99 €/Monat. Mindestlaufzeit 24 Monate. Datenautomatik inklusive: Ist das Datenvolumen verbraucht, werden bis zu 3 × 1 GB für je 4,99 € automatisch nachgebucht. Gesamtkosten über 24 Monate: mindestens 779,76 €. Abbuchung monatlich am 15.' },
+    fine: 'Tarif „FunkFix Smart“: 9,99 €/Monat in Monat 1–6, ab Monat 7: 39,99 €/Monat. Mindestlaufzeit 24 Monate. Datenautomatik inklusive: Ist das Datenvolumen verbraucht, werden bis zu 3 × 1 GB für je 4,99 € automatisch nachgebucht. Gesamtkosten über 24 Monate: mindestens 779,76 €. Abbuchung monatlich am 24.' },
   { k: 'C', tag: 'Handy + Tarif', big: '149 €', sub: '+ 19,99 € / Monat', star: false, look: 'plain',
-    fine: 'Tarif „FunkFix Fair“: einmalige Zuzahlung 149 € für das Phonix 15, danach 19,99 €/Monat, Laufzeit 24 Monate. Keine Anschlussgebühr. Gesamtkosten über 24 Monate: 628,76 €. Abbuchung monatlich am 15.' },
+    fine: 'Tarif „FunkFix Fair“: einmalige Zuzahlung 149 € für das Phonix 15, danach 19,99 €/Monat, Laufzeit 24 Monate. Keine Anschlussgebühr. Gesamtkosten über 24 Monate: 628,76 €. Abbuchung monatlich am 24.' },
 ];
 
 page('megamarkt', { url: 'www.megamarkt.de/phonix-15', title: 'MegaMarkt', icon: '🏬', render: handyPage, bookmark: () => !!S.flags.handySeen });
@@ -238,7 +243,7 @@ function scheduleHandy(month: number, day: number) {
 function chooseHandy(k: HandyOffer['k'] | 'no', via: Via) {
   if (!decide('handy', via, k !== 'no')) return;
   if (k === 'no') { react('Na toll. Dann bin ich eben die Einzige mit Steinzeit-Handy 🦕📱😢'); return; }
-  const start = G.nowAbs() < G.abs(S.month, 15) ? G.abs(S.month, 15) : nextDayAbs(15);
+  const start = G.nowAbs() < G.abs(S.month, 24) ? G.abs(S.month, 24) : nextDayAbs(24);
   const tarif = { A: 'FunkFix Max', B: 'FunkFix Smart', C: 'FunkFix Fair' }[k];
   S.funk.tarif = tarif;
   S.flags.funkSeen = true;
@@ -246,15 +251,15 @@ function chooseHandy(k: HandyOffer['k'] | 'no', via: Via) {
   if (k === 'A') {
     G.pay(1, 'MegaMarkt Phonix 15 Pro');
     G.addContract({ key: 'handy', name: 'FunkFix Max', kind: 'vertrag', startAbs: start, maxCharges: 24, amount: (n) => (n === 0 ? 54.99 + 79.99 : 54.99), desc: '54,99 €/Monat, 24 Monate' });
-    mail = `Tarif: FunkFix Max\nMonatlicher Grundpreis: 54,99 €\nEinmalige Anschlussgebühr: 79,99 € (mit der ersten Rechnung)\nLaufzeit: 24 Monate\nAbbuchung: jeweils am 15. des Monats, erstmals am ${G.dateLabel(start)}.`;
+    mail = `Tarif: FunkFix Max\nMonatlicher Grundpreis: 54,99 €\nEinmalige Anschlussgebühr: 79,99 € (mit der ersten Rechnung)\nLaufzeit: 24 Monate\nAbbuchung: jeweils am 24. des Monats, erstmals am ${G.dateLabel(start)}.`;
   } else if (k === 'B') {
     G.addContract({ key: 'handy', name: 'FunkFix Smart', kind: 'vertrag', startAbs: start, maxCharges: 24, amount: (n) => (n < 6 ? 9.99 : 39.99), desc: '9,99 €/Monat, ab Monat 7: 39,99 €' });
-    mail = `Tarif: FunkFix Smart\nMonatlicher Grundpreis: 9,99 € (Monat 1–6), danach 39,99 €\nDatenautomatik: aktiv (bis zu 3 × 1 GB à 4,99 €)\nLaufzeit: 24 Monate\nAbbuchung: jeweils am 15. des Monats, erstmals am ${G.dateLabel(start)}.`;
+    mail = `Tarif: FunkFix Smart\nMonatlicher Grundpreis: 9,99 € (Monat 1–6), danach 39,99 €\nDatenautomatik: aktiv (bis zu 3 × 1 GB à 4,99 €)\nLaufzeit: 24 Monate\nAbbuchung: jeweils am 24. des Monats, erstmals am ${G.dateLabel(start)}.`;
     S.funk.datenautomatik = true;
   } else {
     G.pay(149, 'MegaMarkt Phonix 15 (Zuzahlung)');
     G.addContract({ key: 'handy', name: 'FunkFix Fair', kind: 'vertrag', startAbs: start, maxCharges: 24, amount: () => 19.99, desc: '19,99 €/Monat, 24 Monate' });
-    mail = `Tarif: FunkFix Fair\nMonatlicher Grundpreis: 19,99 €\nLaufzeit: 24 Monate\nAbbuchung: jeweils am 15. des Monats, erstmals am ${G.dateLabel(start)}.`;
+    mail = `Tarif: FunkFix Fair\nMonatlicher Grundpreis: 19,99 €\nLaufzeit: 24 Monate\nAbbuchung: jeweils am 24. des Monats, erstmals am ${G.dateLabel(start)}.`;
   }
   G.sendMail('FunkFix GmbH', 'Ihre Vertragsbestätigung', `Sehr geehrte Kundin,\n\nvielen Dank für Ihren Vertragsabschluss bei MegaMarkt.\n\n${mail}\n\nIhre Vertragsdetails und Zusatzoptionen verwalten Sie im FunkFix-Kundenportal.\n\nMit freundlichen Grüßen\nIhr FunkFix-Team`);
   thanks(via, 'megamarkt', '📱', 'Danke für deine Bestellung!', `Phonix 15 mit Tarif „${tarif}“.`, 'Die Vertragsbestätigung kommt per Mail.');
@@ -286,14 +291,14 @@ page('funkfix', { url: 'www.funkfix.de/kundenportal', title: 'FunkFix', icon: '�
 function scheduleFunkLetter(month: number, day: number) {
   G.at(month, day, () => {
     G.sendMail('FunkFix GmbH', 'Rechnung: Zusatzleistungen 27,50 €',
-      `Sehr geehrte Kundin,\n\nüber Ihre Mobilfunkrechnung wurden folgende Leistungen abgerechnet:\n\n• Datenautomatik: 3 × 1 GB à 4,99 € = 14,97 €\n• Drittanbieter „GemGame Diamanten-Abo“ = 12,53 €\n\nGesamtbetrag: 27,50 €\nDer Betrag wird am Tag ${day + 2} von Ihrem Konto abgebucht.\n\nDatenautomatik und Drittanbieterdienste verwalten Sie im Kundenportal unter www.funkfix.de/kundenportal.\n\nMit freundlichen Grüßen\nIhr FunkFix-Team`);
+      `Sehr geehrte Kundin,\n\nüber Ihre Mobilfunkrechnung wurden folgende Leistungen abgerechnet:\n\n• Datenautomatik: 3 × 1 GB à 4,99 € = 14,97 €\n• Drittanbieter „GemGame Diamanten-Abo“ = 12,53 €\n\nGesamtbetrag: 27,50 €\nDer Betrag wird am Tag ${day + 1} von Ihrem Konto abgebucht.\n\nDatenautomatik und Drittanbieterdienste verwalten Sie im Kundenportal unter www.funkfix.de/kundenportal.\n\nMit freundlichen Grüßen\nIhr FunkFix-Team`);
     S.flags.funkSeen = true;
     G.mama('Timmy, FunkFix hat mir eine Rechnung gemailt 😱📧 27,50 €?!? Ich hab nur ein paar Diamanten in meinem Edelstein-Spiel gekauft 💎💎💎 und das Internet war plötzlich wieder schnell 🤷‍♀️', { link: { label: 'FunkFix Kundenportal', page: 'funkfix' } });
   });
-  G.at(month, day + 2, () => G.pay(27.5, 'FunkFix Zusatzleistungen'));
+  G.at(month, day + 1, () => G.pay(27.5, 'FunkFix Zusatzleistungen'));
   // Wer nichts ändert, zahlt bis Monatsende erneut – und danach jeden Monat.
   G.addContract({
-    key: 'funkextra', name: 'FunkFix Zusatzleistungen', kind: 'extra', startAbs: G.abs(month, 28),
+    key: 'funkextra', name: 'FunkFix Zusatzleistungen', kind: 'extra', startAbs: G.abs(month, 30),
     amount: () => (S.funk.datenautomatik ? 14.97 : 0) + (S.funk.sperre ? 0 : 12.53),
     desc: 'Datenautomatik und Drittanbieter',
   });
@@ -314,7 +319,7 @@ function funkPage() {
       h('section', { class: 'funk-box' }, h('h3', {}, 'Mein Tarif'),
         h('div', { class: 'funk-big' }, f.tarif),
         handy
-          ? [row('Monatlicher Preis', euro(handy.amount(handy.charges))), row('Abbuchung', 'jeweils am 15.'), row('Restlaufzeit', `${(handy.maxCharges ?? 0) - handy.charges} Monate`)]
+          ? [row('Monatlicher Preis', euro(handy.amount(handy.charges))), row('Abbuchung', 'jeweils am 24.'), row('Restlaufzeit', `${(handy.maxCharges ?? 0) - handy.charges} Monate`)]
           : row('Status', 'läuft, bereits bezahlt')),
       h('section', { class: 'funk-box' }, h('h3', {}, 'Zusatzleistungen & Sicherheit'),
         toggle('Datenautomatik', f.datenautomatik ? 'aktiv: bucht bis zu 3 × 1 GB à 4,99 € nach' : 'abbestellt', f.datenautomatik, 'Abbestellen', () => {
@@ -361,7 +366,7 @@ function scheduleRate(cfg: RateCfg, month: number, day: number) {
   });
 }
 
-function chooseRate(opt: 'now' | 'four' | 'thirty' | 'later' | 'no', via: Via) {
+function chooseRate(opt: 'now' | 'four' | 'thirty' | 'no', via: Via) {
   const cfg = RATEN.find((r) => r.key === S.flags.rate?.key)!;
   if (!decide('rate', via, opt !== 'no')) return;
   const p = cfg.price;
@@ -378,18 +383,6 @@ function chooseRate(opt: 'now' | 'four' | 'thirty' | 'later' | 'no', via: Via) {
     const start = nextDayAbs(23);
     G.addContract({ name: `Flexi-Kredit ${cfg.item}`, kind: 'rate', startAbs: start, maxCharges: 30, amount: () => r, desc: `30 × ${euro(r)}, 14,9 % Zinsen` });
     G.sendMail('Flexi-Kredit Bank', 'Ihr Ratenkreditvertrag', `Sehr geehrte Kundin,\n\nIhr Kauf „${cfg.item}“ wird über einen Ratenkredit finanziert.\n\nMonatsrate: ${euro(r)}\nAnzahl Raten: 30\nEffektiver Jahreszins: 14,9 %\nGesamtbetrag: ${euro(r * 30)}\nAbbuchung: jeweils am 23., erstmals am ${G.dateLabel(start)}.\n\nIhre Flexi-Kredit Bank`);
-  } else {
-    const due = G.nowAbs() + 14;
-    const bill = { paid: false, overdue: false };
-    G.sendMail('PayLater', `Deine Rechnung: ${euro(p)}`,
-      `Hallo!\n\nDu hast „${cfg.item}“ mit PayLater gekauft.\n\nRechnungsbetrag: ${euro(p)}\nZahlbar bis: ${G.dateLabel(due)}\n\nNicht fristgerecht bezahlte Rechnungen ziehen wir inklusive 9,95 € Mahngebühr ein.\n\nDein PayLater-Team`,
-      [{ label: `Jetzt bezahlen (${euro(p)})`, enabled: () => !bill.paid && !bill.overdue, run: () => { bill.paid = true; G.pay(p, 'PayLater Rechnung'); } }]);
-    G.atAbs(due, () => {
-      if (bill.paid) return;
-      bill.overdue = true;
-      G.pay(p + 9.95, 'PayLater inkl. Mahngebühr');
-      G.sendMail('PayLater', 'Mahnung', `Deine Rechnung über ${euro(p)} war am ${G.dateLabel(due)} fällig.\nWir haben ${euro(p)} plus 9,95 € Mahngebühr eingezogen.\n\nDein PayLater-Team`);
-    });
   }
   thanks(via, 'sunny', cfg.emoji, 'Danke für deine Bestellung! 💫', `${cfg.item} ist unterwegs.`, 'Alle Infos zur Zahlung kommen per Mail.');
   react(via === 'mama' ? 'Ich hab die Mini-Rate genommen!! Merkt man gar nicht 🥰🔮' : cfg.yes);
@@ -426,8 +419,6 @@ function sunnyPage() {
           ['4 Raten ohne Zinsen', `Der Kaufpreis von ${euro(p)} wird in 4 gleichen Monatsraten zu je ${euro(p / 4)} ohne Zinsen bezahlt. Abbuchung jeweils am 23. des Monats, erstmals am nächsten 23. Gesamtbetrag: ${euro(p)}.`]),
         opt(`Nur ${euro(r)} im Monat!*`, 'Mini-Rate · merkt man kaum', () => chooseRate('thirty', 'timmy'),
           ['Flexi-Kredit', `Finanzierung über die Flexi-Kredit Bank. 30 Monatsraten à ${euro(r)}. Effektiver Jahreszins 14,9 %. Gesamtbetrag: ${euro(r * 30)} statt ${euro(p)}. Abbuchung jeweils am 23. des Monats.`]),
-        opt('Jetzt kaufen, in 14 Tagen zahlen*', 'PayLater · heute 0 €', () => chooseRate('later', 'timmy'),
-          ['PayLater', `Die Rechnung über ${euro(p)} wird ausschließlich per E-Mail zugestellt. Zahlungsziel: 14 Tage ab Kauf. Bei Zahlungsverzug wird der Betrag zuzüglich 9,95 € Mahngebühr automatisch eingezogen.`]),
       ),
       h('div', { class: 'no-row' }, btn(`Nein, Mama. Die brauchen wir nicht.`, () => chooseRate('no', 'timmy'), 'no', open)),
     ));
@@ -657,6 +648,7 @@ const FLAVOR: { text?: string; voice?: string }[] = [
 /** Plaudernachricht von Mama. Danach steht der Kalender kurz, damit man sie in Ruhe lesen kann. */
 function flavor(month: number, day: number, i: number) {
   G.at(month, day, () => {
+    if (S.flags['slot:' + G.abs(month, day)]) return;
     const f = FLAVOR[i % FLAVOR.length];
     G.mama(f.text ?? '', f.voice ? { voice: f.voice } : {});
     G.hold(7);
@@ -680,23 +672,24 @@ G.hooks.setupMonth = (m: number) => {
     });
     scheduleSimple(SIMPLE.food, 1, 5);
     scheduleSimple(SIMPLE.gift, 1, 8);
-    scheduleAbo(ABOS[0], 1, 11);
-    flavor(1, 11, 0); // kommt nach der Musik-Aufgabe, 3 Tage vor dem Handy
-    scheduleHandy(1, 14);
-    scheduleRate(RATEN[0], 1, 17);
-    scheduleShop(SHOPS[0], 1, 20, 1); // Prospekt liegt schon ab Tag 1 auf dem Tisch
-    scheduleFunkLetter(1, 22);
-    flavor(1, 25, 3);
-    flavor(1, 27, 2);
+    // Zwischen allen Ereignissen liegen mindestens 3 Tage.
+    scheduleAbo(ABOS[0], 1, 11, 29);
+    flavor(1, 14, 0); // Kettenbrief
+    scheduleHandy(1, 17);
+    scheduleRate(RATEN[0], 1, 20);
+    scheduleShop(SHOPS[0], 1, 23, 1);
+    scheduleFunkLetter(1, 26);
+    flavor(1, 29, 3); // Sprachnachricht – oder stattdessen „Die Werbung nervt!“
   } else {
     const v = (m - 1) % 3;
-    scheduleSimple(SIMPLE.food, m, 3);
-    scheduleAbo(ABOS[v], m, 7);
-    scheduleRate(RATEN[v], m, 11);
-    scheduleShop(SHOPS[v], m, 15, 12);
-    flavor(m, 7, m * 3); // nach der Abo-Aufgabe
-    flavor(m, 18, m * 3 + 1);
-    flavor(m, 25, m * 3 + 2);
+    // Zwischen allen Ereignissen liegen mindestens 3 Tage.
+    scheduleSimple(SIMPLE.food, m, 4);
+    scheduleAbo(ABOS[v], m, 7, 19);
+    flavor(m, 10, m * 3);
+    scheduleRate(RATEN[v], m, 13);
+    scheduleShop(SHOPS[v], m, 16, 13);
+    flavor(m, 19, m * 3 + 1); // oder stattdessen „Die Werbung nervt!“
+    flavor(m, 22, m * 3 + 2);
     if (m === 2) G.at(m, 1, () => { G.mama('Neuer Monat, neues Ich!!! 🌱✨ Sunny sagt, diesen Monat manifestieren wir Fülle 💸💸'); G.hold(7); });
   }
 };

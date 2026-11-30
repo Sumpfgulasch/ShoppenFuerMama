@@ -179,7 +179,8 @@ button:disabled { cursor: not-allowed; }
 .sunny-product p { margin: 2px 0 0; font-size: 13px; }
 .sunny-price { font-size: 24px; font-weight: 900; color: #8f3cf0; }
 .sunny .idle-note { margin: 6px 0; }
-.pay-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pay-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pay-opt { flex-direction: column; align-items: stretch !important; text-align: center; }
 .pay-opt { background: #fff; border-radius: 12px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .pay-opt .muted { font-size: 12px; }
 .pay-opt .fine-link { margin: 2px 0 0; }

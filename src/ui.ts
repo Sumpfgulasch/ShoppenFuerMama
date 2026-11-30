@@ -88,11 +88,11 @@ export function update() {
     const left = Math.max(0, 1 - d.elapsed / d.duration);
     bar.style.width = `${left * 100}%`;
     bar.style.background = left > 0.5 ? '#3ccf7a' : left > 0.25 ? '#ffb020' : '#ff4d5e';
-    chip.classList.toggle('urgent', left <= 0.15 && !S.finePrint);
-    chip.classList.toggle('slow', !!S.finePrint);
+    chip.classList.toggle('urgent', left <= 0.15 && !G.isReading());
+    chip.classList.toggle('slow', G.isReading());
     // Ticken in den letzten 5 Sekunden
     const sec = Math.ceil(d.duration - d.elapsed);
-    if (S.running && !S.finePrint && sec <= 5 && sec > 0 && sec !== lastTick) { lastTick = sec; sfx('tick'); }
+    if (S.running && !G.isReading() && sec <= 5 && sec > 0 && sec !== lastTick) { lastTick = sec; sfx('tick'); }
   }
   const now = Date.now();
   el.stage.querySelectorAll<HTMLElement>('[data-cd]').forEach((e) => {
@@ -117,7 +117,7 @@ function renderTop() {
   el.top.replaceChildren(
     h('div', { class: 'month' },
       h('div', { class: 'month-label' }, h('b', {}, `Monat ${S.month}`),
-        h('span', {}, (S.decisions.length ? '⏸ Kalender wartet · ' : '') + `Tag ${S.lastDay ? day : 1} / ${G.MONTH_DAYS}`)),
+        h('span', {}, (G.isReading() ? '⏸ Zeit steht · ' : S.decisions.length ? '⏸ Kalender wartet · ' : '') + `Tag ${S.lastDay ? day : 1} / ${G.MONTH_DAYS}`)),
       h('div', { class: 'daybar' },
         h('div', { class: 'daybar-fill' }),
         Array.from({ length: G.MONTH_DAYS }, (_, i) => h('i', { class: i + 1 === day ? 'now' : '' })))),
@@ -290,8 +290,8 @@ function renderComputer() {
   el.screen.replaceChildren(
     h('div', { class: 'os' }, S.computerApp === 'browser' ? browser() : mail(), S.finePrint ? finePrint() : null),
     h('div', { class: 'taskbar' },
-      h('button', { class: 'task' + (S.computerApp === 'browser' ? ' on' : ''), onclick: () => { S.computerApp = 'browser'; G.invalidate('computer'); } }, '🌐 Browser'),
-      h('button', { class: 'task' + (S.computerApp === 'mail' ? ' on' : ''), onclick: () => { S.computerApp = 'mail'; S.finePrint = null; G.invalidate('computer'); } }, '✉️ Mail', unread ? h('span', { class: 'badge' }, unread) : null),
+      h('button', { class: 'task' + (S.computerApp === 'browser' ? ' on' : ''), onclick: () => { S.computerApp = 'browser'; G.invalidate('computer', 'top'); } }, '🌐 Browser'),
+      h('button', { class: 'task' + (S.computerApp === 'mail' ? ' on' : ''), onclick: () => { S.computerApp = 'mail'; S.finePrint = null; G.invalidate('computer', 'top'); } }, '✉️ Mail', unread ? h('span', { class: 'badge' }, unread) : null),
       h('span', { class: 'task-clock' }, `Monat ${S.month} · Tag ${G.today()}`)));
 }
 
