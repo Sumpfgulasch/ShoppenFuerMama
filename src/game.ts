@@ -3,8 +3,11 @@ import { euro, round2, clamp } from './util';
 
 import { sfx } from './sound';
 
-/** Ein Tag dauert 5 s – aber nur im Leerlauf. Während einer Aufgabe steht der Kalender. */
-export const DAY_SECONDS = 5;
+/** Ein Tag dauert 3⅓ s – aber nur im Leerlauf. Während einer Aufgabe steht der Kalender.
+ *  Drei Tage zwischen zwei Ereignissen ergeben so etwa 10 s Ruhe. */
+export const DAY_SECONDS = 10 / 3;
+/** Lesepause zwischen Mamas Liebesnachrichten am Monatsende und dem Kontoauszug */
+export const MONTH_END_PAUSE = 7;
 /** Nach dem letzten Ereignis des Monats rasen die Tage bis zum Zahltag. */
 export const FAST_DAY_SECONDS = 0.8;
 export const MONTH_DAYS = 30;
@@ -77,6 +80,8 @@ export interface GameState {
   thanks: null | { page: string; emoji: string; title: string; lines: string[]; action?: { label: string; run: () => void }; at?: number };
   /** Bis zu dieser Spielzeit steht der Kalender (Atempause) */
   holdUntil: number;
+  /** Spielzeit, zu der der Kontoauszug erscheint (0 = Monatsende noch nicht erreicht) */
+  monthEndAt: number;
   calSel: number | null; calMonth: number;
   /** Nachricht, über der die Trennlinie „Neue Nachrichten“ steht */
   chatDivider: number | null;
@@ -134,7 +139,7 @@ export function newGame() {
     funk: { datenautomatik: true, sperre: false, tarif: 'FunkFix Basic (alter Vertrag)' },
     flags: {},
     phoneApp: 'home', browserPage: 'start', history: [], computerApp: 'browser',
-    openMail: null, openPaper: null, papersOpen: false, finePrint: null, thanks: null, holdUntil: 0,
+    openMail: null, openPaper: null, papersOpen: false, finePrint: null, thanks: null, holdUntil: 0, monthEndAt: 0,
     calSel: null, calMonth: 1, chatDivider: null,
   };
   credit(HOUSEHOLD, 'Haushaltsgeld (Miete ist schon weg)', false);
@@ -155,16 +160,22 @@ export function togglePause() {
   invalidate('overlay');
 }
 
+/** Tag 30 ist erreicht: Mama überschüttet Timmy mit Liebe. Der Kontoauszug kommt erst nach einer Lesepause. */
+function startMonthEnd() {
+  S.monthEndAt = S.clock + MONTH_END_PAUSE;
+  mama('💖💖💖💖💖💖💖💖💖💖💖💖💖💖');
+  after(1.2, () => mama('Mein TIMMY!!! 🥹🥹🥹 Was würde ich nur ohne dich machen 😭💕 Du bist das Beste, was mir je passiert ist!!! 🌈✨🦄'));
+  after(2.6, () => mama('', { voice: '*schnief* Timmy... ich bin so stolz auf dich... *schnief* ... mein kleiner Finanzminister... ich hab dich so lieb 😭💖' }));
+}
+
 function endMonth() {
   S.running = false;
   for (const d of [...S.decisions]) { d.onTimeout(); closeDecision(d.id); }
   if (S.over) return;
   S.monthsDone++;
   S.timers = [];
+  S.monthEndAt = 0;
   sfx('fanfare');
-  mama('💖💖💖💖💖💖💖💖💖💖💖💖💖💖');
-  mama('Mein TIMMY!!! 🥹🥹🥹 Was würde ich nur ohne dich machen 😭💕 Du bist das Beste, was mir je passiert ist!!! 🌈✨🦄');
-  mama('', { voice: '*schnief* Timmy... ich bin so stolz auf dich... *schnief* ... mein kleiner Finanzminister... ich hab dich so lieb 😭💖' });
   credit(HOUSEHOLD, 'Haushaltsgeld (Miete ist schon weg)');
   S.overlay = 'statement';
   invalidate();
@@ -177,6 +188,7 @@ export function nextMonth() {
   S.calMonth = S.month;
   S.calSel = null;
   S.overlay = null;
+  S.monthEndAt = 0;
   hooks.setupMonth(S.month);
   S.running = true;
   invalidate();
@@ -377,14 +389,27 @@ export function tick(dt: number) {
   // Leerlauf: Die Tage vergehen.
   // Nichts mehr geplant in diesem Monat? Dann laufen die Tage schnell (stille Abbuchungen poppen kurz hintereinander auf).
   const monthEnd = abs(S.month, MONTH_DAYS);
-  const quiet = !S.scheduled.some((x) => x.abs <= monthEnd);
+  const quiet = !S.scheduled.some((x) => x.abs <= monthEnd) && !debitPending(monthEnd);
   S.t = Math.min(S.t + dt * (quiet ? DAY_SECONDS / FAST_DAY_SECONDS : 1), MONTH_DAYS * DAY_SECONDS);
   const day = Math.min(MONTH_DAYS, Math.floor(S.t / DAY_SECONDS) + 1);
   while (S.lastDay < day && !S.over && !S.decisions.length) {
     S.lastDay++;
     onDay();
   }
-  if (S.t >= MONTH_DAYS * DAY_SECONDS && S.lastDay === MONTH_DAYS && !S.decisions.length && !S.over && !S.scheduled.some((s) => s.abs <= nowAbs())) endMonth();
+  if (S.t >= MONTH_DAYS * DAY_SECONDS && S.lastDay === MONTH_DAYS && !S.decisions.length && !S.over && !S.scheduled.some((s) => s.abs <= nowAbs())) {
+    if (!S.monthEndAt) startMonthEnd();
+    else if (S.clock >= S.monthEndAt) endMonth();
+  }
+}
+
+/** Steht bis zum Tag `until` (absolut) noch eine stille Abbuchung an? */
+function debitPending(until: number) {
+  const now = nowAbs();
+  return S.contracts.some((c) => {
+    if (c.ended || c.cancelled) return false;
+    for (let a = Math.max(now + 1, c.startAbs); a <= until; a++) if (fromAbs(a).day === c.day) return c.amount(c.charges) > 0;
+    return false;
+  });
 }
 
 /** Fällige Ereignisse nacheinander abarbeiten, bis eines eine Aufgabe öffnet. */
