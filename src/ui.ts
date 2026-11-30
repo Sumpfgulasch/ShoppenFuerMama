@@ -208,7 +208,7 @@ function whatsapp() {
     appHead('', 'wa-head', h('div', { class: 'wa-contact' }, svg(person('mama'), 'avatar'), h('div', {}, h('b', {}, 'Mama 💖'), h('small', {}, S.decisions.length ? 'schreibt…' : 'online')))),
     h('div', { class: 'chat', 'data-scroll': 'chat' },
       S.chat.map((m) => [
-        m.id === S.chatDivider ? h('div', { class: 'chat-divider' }, h('span', {}, `Neue Nachrichten · ${m.stamp}`)) : null,
+        m.id === S.chatDivider ? h('div', { class: 'chat-divider' }, h('span', {}, 'Neue Nachrichten')) : null,
         h('div', { class: 'bubble ' + m.from },
         m.voice
           ? h('button', { class: 'voice', onclick: () => { m.showText = !m.showText; G.invalidate('phone'); } },
@@ -312,13 +312,15 @@ function browser() {
 }
 
 function thanksView(t: NonNullable<G.GameState['thanks']>) {
+  // Nur beim ersten Erscheinen animieren, nicht bei jedem Neuzeichnen (z. B. neuer Tag)
+  const fresh = Date.now() - (t.at ?? 0) < 600;
   return h('div', { class: 'site thanks' },
-    h('div', { class: 'thanks-card' },
+    h('div', { class: 'thanks-card' + (fresh ? ' fresh' : '') },
       h('div', { class: 'thanks-emoji' }, t.emoji),
       h('div', { class: 'thanks-check' }, '✓'),
       h('h1', {}, t.title),
       t.lines.map((l) => h('p', {}, l)),
-      h('button', { class: 'btn primary', onclick: () => G.closeThanks() }, 'Zurück zur Seite')));
+      t.action ? h('button', { class: 'btn primary', onclick: t.action.run }, t.action.label) : null));
 }
 
 function finePrint() {
@@ -328,7 +330,6 @@ function finePrint() {
       h('div', { class: 'fine-title' }, 'Kleingedrucktes · ' + f.title),
       h('p', { class: 'fine-body' }, f.body),
       h('div', { class: 'fine-foot' },
-        S.decisions.length ? h('span', { class: 'fine-slow' }, '⏸ Beim Lesen steht Mamas Zeitbalken still') : h('span'),
         h('button', { class: 'btn primary', onclick: () => G.closeFine() }, 'Schließen'))));
 }
 
@@ -398,7 +399,7 @@ function renderOverlay() {
     card = h('div', { class: 'card start-card' },
       svg(person('mama'), 'start-mama'),
       h('div', {},
-        h('h1', {}, 'Timmy regelt das'),
+        h('h1', {}, 'Shoppen für Mama'),
         h('p', { class: 'lead' }, 'Du bist Timmy, 12 Jahre alt, Tech-Support deiner Mama. Mama hat das Haushaltsgeld in deine Hände gelegt und will ständig irgendetwas.'),
         h('p', { class: 'lead' }, h('b', {}, 'Dein Ziel:'), ' Mach Mama glücklich, ohne dass das Geld ausgeht. Kaufst du ihr, was sie will, liebt sie dich. Sagst du Nein, ist sie gekränkt. Sind alle Herzen weg oder das Geld leer, landet ihr auf der Straße.'),
         h('button', { class: 'btn primary big', onclick: () => { unlockAudio(); G.begin(); } }, "Los geht's")));

@@ -11,7 +11,7 @@ type Via = 'timmy' | 'mama';
 /** Schließt die Entscheidung und verbucht Herzen. false, wenn sie schon zu war. */
 function decide(id: string, via: Via, yes: boolean, hearts?: number) {
   if (!G.closeDecision(id)) return false;
-  G.changeHearts(via === 'mama' ? -1 : (hearts ?? (yes ? 1 : -1)));
+  G.changeHeartsSoon(via === 'mama' ? -1 : (hearts ?? (yes ? 1 : -1)));
   return true;
 }
 /** Mama antwortet erst ein paar Sekunden nach der Bank-Nachricht, damit beides lesbar bleibt. */
@@ -48,8 +48,8 @@ const ABOS: AboCfg[] = [
     key: 'tonwelle', name: 'Tonwelle', url: 'www.tonwelle.de', logo: '🌊', color: '#13a88f', what: 'Musik hören',
     hero: 'Alle Songs. Alle Frequenzen. Überall.', price: 11.99,
     trigger: 'Kannst du mir Musik aufs Handy machen?? 🎶📱 Ich will JETZT Tokio Hotel und meine Heilfrequenzen hören!!! 🔮🎸',
-    freeYes: 'Juhuuu 🎶 Tokio Hotel läuft!!! 💃💃💃',
-    adsAgain: 'Die Werbung nervt!!! 😤📢 Nach jedem Lied kommt Zahnpasta-Werbung 🦷🦷 Mach das WEG!!',
+    freeYes: 'Na gut... mit Werbung 🙄📢 Hauptsache Tokio Hotel läuft.',
+    adsAgain: 'Die Werbung nervt!!! 😤📢 In der Musik-App kommt nach jedem Lied Zahnpasta-Werbung 🦷🦷 Mach das WEG!!',
     yes: 'DANKE Schatz 🥰🎧 Die 432-Hertz-Frequenzen heilen schon meine Aura ✨🔮',
     no: 'Pff 😒 Dann sing ich halt selber. LAUT. 🎤🎤🎤',
   },
@@ -57,8 +57,8 @@ const ABOS: AboCfg[] = [
     key: 'omoase', name: 'Om-Oase', url: 'www.om-oase.app', logo: '🪷', color: '#8a5cd0', what: 'Meditations-App',
     hero: 'Finde deine Mitte. In 3 Minuten am Tag.', price: 14.99,
     trigger: 'Sunny sagt, ohne geführte Vollmond-Meditation kann man nicht richtig manifestieren 🌕🧘‍♀️✨ Ich brauch die Om-Oase App!!!',
-    freeYes: 'Ommmmm 🧘‍♀️ ... ich bin sooo entspannt 😌',
-    adsAgain: 'Mitten in der Meditation kommt Werbung für Autoreifen 🚗😡 Mein Chakra ist ZU!!!',
+    freeYes: 'Hmpf. Meditieren mit Werbung 🙄 Na ja, besser als nichts.',
+    adsAgain: 'Die Werbung nervt!!! 😤 In der Meditations-App kommt mitten in der Meditation Werbung für Autoreifen 🚗😡 Mach das WEG!!',
     yes: 'Namasté mein Schatz 🙏💜 Ich spür schon die Mondenergie 🌕',
     no: 'Dann meditier ich eben mit dem Staubsauger als Hintergrundgeräusch 😤🌀',
   },
@@ -66,8 +66,8 @@ const ABOS: AboCfg[] = [
     key: 'fitfee', name: 'FitFee', url: 'www.fitfee.fit', logo: '💪', color: '#ec5a33', what: 'Fitness-App',
     hero: 'Dein Bikini-Body. In 7 Tagen.*', price: 9.99,
     trigger: 'Bikini-Body in 7 Tagen!!! 💪👙🔥 Lad mir die FitFee-App runter, ich fang HEUTE an!!!',
-    freeYes: 'Erste Übung geschafft!! 💪😅 (Hab mich danach hingelegt)',
-    adsAgain: 'Zwischen jeder Kniebeuge 30 Sekunden Werbung 😩 Da kühlen doch meine Muskeln ab!!!',
+    freeYes: 'Okay... dann eben mit Werbung 🙄 Ich nutz die Pausen zum Verschnaufen.',
+    adsAgain: 'Die Werbung nervt!!! 😤 In der Fitness-App kommt nach jeder Kniebeuge 30 Sekunden Werbung 😩 Mach das WEG!!',
     yes: 'Ich spür schon meine Bauchmuskeln!!! 💪✨ Glaub ich 😅',
     no: 'Gut, dann jogg ich eben ohne App. Morgen. Vielleicht. 😒🏃‍♀️',
   },
@@ -105,11 +105,12 @@ function adsFollowUp(cfg: AboCfg) {
 }
 
 function chooseAbo(cfg: AboCfg, opt: 'free' | 'premium' | 'trial' | 'no', via: Via) {
-  if (!decide('abo:' + cfg.key, via, opt !== 'no')) return;
+  // Kostenlos mit Werbung: Mama findet sich damit ab, kein Herz dazu, keins weg.
+  if (!decide('abo:' + cfg.key, via, opt !== 'no', opt === 'free' ? 0 : undefined)) return;
   const st = aboState(cfg.key);
   if (opt === 'free') {
     st.plan = 'free';
-    thanks(via, 'abo:' + cfg.key, cfg.logo, `Willkommen bei ${cfg.name}!`, 'Du nutzt jetzt die kostenlose Version mit Werbung.');
+    thanksAbo(via, cfg, `Willkommen bei ${cfg.name}!`, 'Du nutzt jetzt die kostenlose Version mit Werbung.');
     react(cfg.freeYes);
     G.inDays(7, () => adsFollowUp(cfg)); // Folgeereignis: „Die Werbung nervt!“
   } else if (opt === 'premium') {
@@ -118,18 +119,27 @@ function chooseAbo(cfg: AboCfg, opt: 'free' | 'premium' | 'trial' | 'no', via: V
     const c = G.addContract({ key: cfg.key, name: `${cfg.name} Premium`, kind: 'abo', startAbs: G.nowAbs() + 30, amount: () => cfg.price, desc: `${euro(cfg.price)} pro Monat` });
     G.sendMail(cfg.name, `Willkommen bei ${cfg.name} Premium!`,
       `Hallo!\n\nDanke für deinen Kauf. Wir haben heute ${euro(cfg.price)} abgebucht.\n\nDein Abo verlängert sich automatisch jeden Monat.\nNächste Abbuchung: ${G.dateLabel(c.startAbs)}, danach monatlich.\n\nKündigen kannst du jederzeit unter „Mein Konto“ auf ${cfg.url}.\n\nDein ${cfg.name}-Team`);
-    thanks(via, 'abo:' + cfg.key, cfg.logo, `Willkommen bei ${cfg.name} Premium!`, `${euro(cfg.price)} pro Monat. Dein Abo verwaltest du unter „Mein Konto“.`);
+    thanksAbo(via, cfg, `Willkommen bei ${cfg.name} Premium!`, `${euro(cfg.price)} pro Monat.`);
     react(cfg.yes);
   } else if (opt === 'trial') {
     st.plan = 'trial';
     const c = G.addContract({ key: cfg.key, name: `${cfg.name} Premium`, kind: 'abo', trial: true, startAbs: G.nowAbs() + 14, amount: () => cfg.price, desc: `${euro(cfg.price)} pro Monat nach Testphase` });
     G.sendMail(cfg.name, 'Deine Testphase hat begonnen 🎉',
       `Hallo!\n\nDeine 14 Tage ${cfg.name} Premium sind ab heute gratis.\n\nDie Testphase endet am ${G.dateLabel(c.startAbs)}. Danach verlängert sich dein Abo automatisch für ${euro(cfg.price)} pro Monat.\nErste Abbuchung: ${G.dateLabel(c.startAbs)}.\n\nDu kannst jederzeit unter „Mein Konto“ kündigen.\n\nDein ${cfg.name}-Team`);
-    thanks(via, 'abo:' + cfg.key, cfg.logo, 'Deine Testphase läuft! 🎉', '14 Tage Premium gratis. Dein Abo verwaltest du unter „Mein Konto“.');
+    thanksAbo(via, cfg, 'Deine Testphase läuft! 🎉', '14 Tage Premium gratis.');
     react(cfg.yes);
   } else {
     react(cfg.no);
   }
+}
+
+/** Danke-Seite fürs Abo, mit direktem Weg zu „Mein Konto“ (dort kann man sofort kündigen). */
+function thanksAbo(via: Via, cfg: AboCfg, title: string, line: string) {
+  if (via !== 'timmy') return;
+  G.showThanks({
+    page: 'abo:' + cfg.key, emoji: cfg.logo, title, lines: [line],
+    action: { label: '👤 Zu Mein Konto', run: () => { aboState(cfg.key).tab = 'konto'; G.closeThanks(); } },
+  });
 }
 
 function cancelAbo(cfg: AboCfg, c: Contract) {
@@ -204,24 +214,23 @@ function aboAccount(cfg: AboCfg, st: { plan: string }) {
 // =====================================================================
 // Ereignis „Neues Handy“ (Vertrag lesen) – nur Monat 1
 // =====================================================================
-interface HandyOffer { k: 'A' | 'B' | 'C' | 'D'; tag: string; big: string; sub: string; star: boolean; fine: string }
+interface HandyOffer { k: 'A' | 'B' | 'C'; tag: string; big: string; sub: string; star: boolean; fine: string; look: 'hero' | 'normal' | 'plain'; badge?: string }
 const HANDY: HandyOffer[] = [
-  { k: 'A', tag: 'Top-Handy für', big: '1 €*', sub: 'Phonix 15 Pro', star: true,
+  // A schreit am lautesten und ist am teuersten, C wirkt unscheinbar und ist am günstigsten.
+  { k: 'A', tag: 'Top-Handy für nur', big: '1 €*', sub: 'Das neue Phonix 15 Pro', star: true, look: 'hero', badge: '🔥 MEGA-DEAL · NUR HEUTE 🔥',
     fine: 'Nur in Verbindung mit Tarif „FunkFix Max“: 54,99 €/Monat, Mindestlaufzeit 24 Monate. Einmalige Anschlussgebühr 79,99 €, fällig mit der ersten Monatsrechnung. Gerätepreis 1,00 €. Gesamtkosten über 24 Monate: 1.400,74 €. Die Abbuchung erfolgt monatlich am 15.' },
-  { k: 'B', tag: 'Nur', big: '9,99 €*', sub: 'im Monat · Phonix 15', star: true,
+  { k: 'B', tag: 'Nur', big: '9,99 €*', sub: 'im Monat · Phonix 15', star: true, look: 'normal',
     fine: 'Tarif „FunkFix Smart“: 9,99 €/Monat in Monat 1–6, ab Monat 7: 39,99 €/Monat. Mindestlaufzeit 24 Monate. Datenautomatik inklusive: Ist das Datenvolumen verbraucht, werden bis zu 3 × 1 GB für je 4,99 € automatisch nachgebucht. Gesamtkosten über 24 Monate: mindestens 779,76 €. Abbuchung monatlich am 15.' },
-  { k: 'C', tag: 'Handy + Tarif', big: '149 €', sub: '+ 19,99 € / Monat', star: false,
+  { k: 'C', tag: 'Handy + Tarif', big: '149 €', sub: '+ 19,99 € / Monat', star: false, look: 'plain',
     fine: 'Tarif „FunkFix Fair“: einmalige Zuzahlung 149 € für das Phonix 15, danach 19,99 €/Monat, Laufzeit 24 Monate. Keine Anschlussgebühr. Gesamtkosten über 24 Monate: 628,76 €. Abbuchung monatlich am 15.' },
-  { k: 'D', tag: 'Gratis-Streaming', big: 'inklusive!*', sub: 'Phonix 15 · ab 9,99 €', star: true,
-    fine: 'Tarif wie „FunkFix Smart“: 9,99 €/Monat, ab Monat 7: 39,99 €/Monat, 24 Monate, Datenautomatik inklusive. Das Streaming-Abo „FlimmerPlus“ ist 3 Monate gratis und kostet danach 9,99 €/Monat, Abbuchung am 15. Kündbar im FunkFix-Kundenportal. Gesamtkosten über 24 Monate: ca. 990 €.' },
 ];
 
-page('megamarkt', { url: 'www.megamarkt.de/phonix-15', title: 'MegaMarkt', icon: '🏬', render: handyPage });
+page('megamarkt', { url: 'www.megamarkt.de/phonix-15', title: 'MegaMarkt', icon: '🏬', render: handyPage, bookmark: () => !!S.flags.handySeen });
 
 function scheduleHandy(month: number, day: number) {
   G.at(month, day, () => {
     S.flags.handySeen = true;
-    G.mama('Mein Handy ist sooo lahm 🐌📱 ALLE haben das neue!!! Bitte bitte bitte 🙏🙏🙏', { link: { label: 'www.megamarkt.de/phonix-15', page: 'megamarkt' } });
+    G.mama('Mein Handy ist sooo lahm 🐌📱 ALLE haben das neue Phonix 15!!! Bitte bitte hol mir das auch 🙏🙏🙏', { link: { label: 'www.megamarkt.de/phonix-15', page: 'megamarkt' } });
     G.openDecision({ id: 'handy', title: 'Neues Handy', emoji: '📱', page: 'megamarkt', onTimeout: () => chooseHandy('A', 'mama') });
   });
 }
@@ -230,22 +239,18 @@ function chooseHandy(k: HandyOffer['k'] | 'no', via: Via) {
   if (!decide('handy', via, k !== 'no')) return;
   if (k === 'no') { react('Na toll. Dann bin ich eben die Einzige mit Steinzeit-Handy 🦕📱😢'); return; }
   const start = G.nowAbs() < G.abs(S.month, 15) ? G.abs(S.month, 15) : nextDayAbs(15);
-  const tarif = { A: 'FunkFix Max', B: 'FunkFix Smart', C: 'FunkFix Fair', D: 'FunkFix Smart + FlimmerPlus' }[k];
+  const tarif = { A: 'FunkFix Max', B: 'FunkFix Smart', C: 'FunkFix Fair' }[k];
   S.funk.tarif = tarif;
+  S.flags.funkSeen = true;
   let mail = '';
   if (k === 'A') {
     G.pay(1, 'MegaMarkt Phonix 15 Pro');
     G.addContract({ key: 'handy', name: 'FunkFix Max', kind: 'vertrag', startAbs: start, maxCharges: 24, amount: (n) => (n === 0 ? 54.99 + 79.99 : 54.99), desc: '54,99 €/Monat, 24 Monate' });
     mail = `Tarif: FunkFix Max\nMonatlicher Grundpreis: 54,99 €\nEinmalige Anschlussgebühr: 79,99 € (mit der ersten Rechnung)\nLaufzeit: 24 Monate\nAbbuchung: jeweils am 15. des Monats, erstmals am ${G.dateLabel(start)}.`;
-  } else if (k === 'B' || k === 'D') {
+  } else if (k === 'B') {
     G.addContract({ key: 'handy', name: 'FunkFix Smart', kind: 'vertrag', startAbs: start, maxCharges: 24, amount: (n) => (n < 6 ? 9.99 : 39.99), desc: '9,99 €/Monat, ab Monat 7: 39,99 €' });
     mail = `Tarif: FunkFix Smart\nMonatlicher Grundpreis: 9,99 € (Monat 1–6), danach 39,99 €\nDatenautomatik: aktiv (bis zu 3 × 1 GB à 4,99 €)\nLaufzeit: 24 Monate\nAbbuchung: jeweils am 15. des Monats, erstmals am ${G.dateLabel(start)}.`;
     S.funk.datenautomatik = true;
-    if (k === 'D') {
-      const sAbs = start + 3 * G.MONTH_DAYS;
-      G.addContract({ key: 'flimmer', name: 'FlimmerPlus Streaming', kind: 'abo', startAbs: sAbs, amount: () => 9.99, desc: '9,99 €/Monat nach 3 Gratismonaten' });
-      mail += `\n\nBonus: FlimmerPlus Streaming, 3 Monate gratis. Danach 9,99 €/Monat, erste Abbuchung am ${G.dateLabel(sAbs)}. Kündbar im Kundenportal.`;
-    }
   } else {
     G.pay(149, 'MegaMarkt Phonix 15 (Zuzahlung)');
     G.addContract({ key: 'handy', name: 'FunkFix Fair', kind: 'vertrag', startAbs: start, maxCharges: 24, amount: () => 19.99, desc: '19,99 €/Monat, 24 Monate' });
@@ -263,7 +268,8 @@ function handyPage() {
     h('div', { class: 'mega-title' }, '📱 Das neue Phonix 15: jetzt mit Vertrag!'),
     idle(open, S.flags.handySeen ? 'Mama will gerade kein neues Handy.' : 'Stöbern erlaubt. Mama will gerade nichts.'),
     h('div', { class: 'mega-tags' },
-      HANDY.map((o) => h('div', { class: 'tag-card' },
+      HANDY.map((o) => h('div', { class: 'tag-card ' + o.look },
+        o.badge ? h('div', { class: 'tag-badge' }, o.badge) : null,
         h('div', { class: 'tag-hole' }),
         h('div', { class: 'tag-top' }, o.tag),
         h('div', { class: 'tag-big' }, o.big),
@@ -275,12 +281,13 @@ function handyPage() {
 }
 
 // ---------- Folgeereignis: Brief vom Anbieter + Kundenportal ----------
-page('funkfix', { url: 'www.funkfix.de/kundenportal', title: 'FunkFix', icon: '📶', render: funkPage });
+page('funkfix', { url: 'www.funkfix.de/kundenportal', title: 'FunkFix', icon: '📶', render: funkPage, bookmark: () => !!S.flags.funkSeen });
 
 function scheduleFunkLetter(month: number, day: number) {
   G.at(month, day, () => {
     G.sendMail('FunkFix GmbH', 'Rechnung: Zusatzleistungen 27,50 €',
       `Sehr geehrte Kundin,\n\nüber Ihre Mobilfunkrechnung wurden folgende Leistungen abgerechnet:\n\n• Datenautomatik: 3 × 1 GB à 4,99 € = 14,97 €\n• Drittanbieter „GemGame Diamanten-Abo“ = 12,53 €\n\nGesamtbetrag: 27,50 €\nDer Betrag wird am Tag ${day + 2} von Ihrem Konto abgebucht.\n\nDatenautomatik und Drittanbieterdienste verwalten Sie im Kundenportal unter www.funkfix.de/kundenportal.\n\nMit freundlichen Grüßen\nIhr FunkFix-Team`);
+    S.flags.funkSeen = true;
     G.mama('Timmy, FunkFix hat mir eine Rechnung gemailt 😱📧 27,50 €?!? Ich hab nur ein paar Diamanten in meinem Edelstein-Spiel gekauft 💎💎💎 und das Internet war plötzlich wieder schnell 🤷‍♀️', { link: { label: 'FunkFix Kundenportal', page: 'funkfix' } });
   });
   G.at(month, day + 2, () => G.pay(27.5, 'FunkFix Zusatzleistungen'));
@@ -463,7 +470,7 @@ function cartTotals(cart: CartItem[]) {
   return { sub, ship, total: sub + ship };
 }
 
-page('shopshop', { url: 'www.shopshop.com', title: 'ShopShop', icon: '🛍️', render: shopPage });
+page('shopshop', { url: 'www.shopshop.com', title: 'ShopShop', icon: '🛍️', render: shopPage, bookmark: () => !!S.flags.shop });
 
 function scheduleShop(cfg: ShopCfg, month: number, day: number, prospektDay: number) {
   void prospektDay; // Prospekte im Papierstapel kommen später wieder
@@ -579,7 +586,7 @@ const SIMPLE: Record<'food' | 'gift', SimpleCfg> = {
   gift: {
     id: 'gift', url: 'www.blumen-und-glueck.de', site: 'Blumen & Glück', icon: '🎁', color: '#e0567a', claim: 'Geschenke mit Herz · Lieferung morgen',
     todo: 'Geschenk für Oma', todoEmoji: '🎂', timeoutKey: 'kette', idleText: 'Gerade hat niemand Geburtstag.',
-    triggers: ['Oma hat übermorgen Geburtstag!!! 🎂👵 Such ihr was RICHTIG Schönes aus, sie hat es verdient!! Nicht so knauserig, okay? Man lebt nur einmal 💎✨'],
+    triggers: ['Oma hat übermorgen Geburtstag!!! 🎂👵 Such ihr was RICHTIG Schönes aus, sie hat es verdient!! Man lebt nur einmal 💎✨'],
     // Mama will verschwenden: billig kostet ein Herz, mittel ist neutral, teuer bringt eins.
     items: [
       { k: 'bonbons', name: 'Tüte Bonbons', emoji: '🍬', price: 1.99, hearts: -1, react: 'Eine Tüte BONBONS?! 😳🍬 Timmy, sei doch nicht so geizig!! Oma hat uns die Couch geschenkt!!! 😤' },

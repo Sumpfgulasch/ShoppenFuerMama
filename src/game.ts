@@ -72,7 +72,7 @@ export interface GameState {
   openMail: number | null; openPaper: number | null; papersOpen: boolean;
   finePrint: null | { title: string; body: string };
   /** Danke-Seite nach einer Bestellung, ersetzt die Shopseite bis man weiterklickt */
-  thanks: null | { page: string; emoji: string; title: string; lines: string[] };
+  thanks: null | { page: string; emoji: string; title: string; lines: string[]; action?: { label: string; run: () => void }; at?: number };
   /** Bis zu dieser Spielzeit steht der Kalender (Atempause) */
   holdUntil: number;
   calSel: number | null; calMonth: number;
@@ -117,8 +117,8 @@ export function hold(sec: number) { S.holdUntil = Math.max(S.holdUntil, S.clock 
 /** Pause nach jeder erledigten Aufgabe, bevor die Tage weiterlaufen */
 export const AFTER_TASK_HOLD = 8;
 /** Pause zwischen Bestellen und Bank-Push und zwischen Bank-Push und Mamas Antwort */
-export const BANK_DELAY = 0.5;
-export const REACT_DELAY = 3.5;
+export const BANK_DELAY = 1;
+export const REACT_DELAY = 4;
 
 // ---------- Spielstart / Monate ----------
 export function newGame() {
@@ -209,6 +209,9 @@ export function credit(amount: number, text: string, notify = true) {
 }
 
 // ---------- Herzen ----------
+/** Herzen ändern sich kurz nach dem Klick, vor der Bank-Nachricht. */
+export const HEART_DELAY = 0.5;
+export function changeHeartsSoon(delta: number) { after(HEART_DELAY, () => changeHearts(delta)); }
 export function changeHearts(delta: number) {
   if (S.over) return;
   S.hearts = clamp(S.hearts + delta, 0, MAX_HEARTS);
@@ -291,7 +294,7 @@ export function closeDecision(id: string) {
   invalidate('top', 'computer', 'papers');
   return true;
 }
-export function showThanks(t: NonNullable<GameState['thanks']>) { S.thanks = t; invalidate('computer'); }
+export function showThanks(t: NonNullable<GameState['thanks']>) { S.thanks = { ...t, at: Date.now() }; invalidate('computer'); }
 export function closeThanks() { S.thanks = null; invalidate('computer'); }
 
 // ---------- Computer ----------

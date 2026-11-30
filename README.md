@@ -1,4 +1,4 @@
-# Timmy regelt das
+# Shoppen für Mama
 
 5-Minuten-Lernspiel zur Finanzbildung (12–17 Jahre). Timmy managt das Geld seiner impulsiven Mama – an einem Schreibtisch mit Smartphone, Computer und Papierstapel. Design: `Lernspiel Finanzbildung – Game Design.md`.
 
