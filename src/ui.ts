@@ -4,9 +4,11 @@ import { S, Part } from './game';
 import { h, euro, svg } from './util';
 import { pages, pageOrder } from './pages';
 import { person, boxes, door } from './art';
+import { sfx, unlockAudio, toggleMute, isMuted } from './sound';
 
 const el = {} as Record<'stage' | 'top' | 'screen' | 'monitor' | 'phone' | 'papers' | 'papersModal' | 'overlay', HTMLElement>;
 let lastChatLen = 0;
+let lastTick = 0;
 
 // ---------------------------------------------------------------------
 export function mount(stage: HTMLElement) {
@@ -70,13 +72,23 @@ export function update() {
   const fill = el.top.querySelector<HTMLElement>('.daybar-fill');
   if (fill) fill.style.width = `${Math.min(100, (S.t / (G.MONTH_DAYS * G.DAY_SECONDS)) * 100)}%`;
   for (const d of S.decisions) {
-    const bar = el.top.querySelector<HTMLElement>(`[data-todo="${d.id}"] .todo-fill`);
-    if (!bar) continue;
+    const chip = el.top.querySelector<HTMLElement>(`[data-todo="${d.id}"]`);
+    const bar = chip?.querySelector<HTMLElement>('.todo-fill');
+    if (!chip || !bar) continue;
+    if (!d.opened) {
+      // Noch nicht geöffnet: grauer Balken, Mama verliert langsam die Geduld
+      bar.style.width = `${Math.max(0, 1 - d.wait / G.UNOPENED_SECONDS) * 100}%`;
+      bar.style.background = '#9b8fb0';
+      continue;
+    }
     const left = Math.max(0, 1 - d.elapsed / d.duration);
     bar.style.width = `${left * 100}%`;
     bar.style.background = left > 0.5 ? '#3ccf7a' : left > 0.25 ? '#ffb020' : '#ff4d5e';
-    bar.parentElement!.parentElement!.classList.toggle('urgent', left <= 0.25);
-    bar.parentElement!.parentElement!.classList.toggle('slow', !!S.finePrint);
+    chip.classList.toggle('urgent', left <= 0.15 && !S.finePrint);
+    chip.classList.toggle('slow', !!S.finePrint);
+    // Ticken in den letzten 5 Sekunden
+    const sec = Math.ceil(d.duration - d.elapsed);
+    if (S.running && !S.finePrint && sec <= 5 && sec > 0 && sec !== lastTick) { lastTick = sec; sfx('tick'); }
   }
   const now = Date.now();
   el.stage.querySelectorAll<HTMLElement>('[data-cd]').forEach((e) => {
@@ -100,19 +112,24 @@ function renderTop() {
   const day = G.today();
   el.top.replaceChildren(
     h('div', { class: 'month' },
-      h('div', { class: 'month-label' }, h('b', {}, `Monat ${S.month}`), h('span', {}, `Tag ${S.lastDay ? day : 1} / ${G.MONTH_DAYS}`)),
+      h('div', { class: 'month-label' }, h('b', {}, `Monat ${S.month}`),
+        h('span', {}, (S.decisions.length ? '⏸ Kalender wartet · ' : '') + `Tag ${S.lastDay ? day : 1} / ${G.MONTH_DAYS}`)),
       h('div', { class: 'daybar' },
         h('div', { class: 'daybar-fill' }),
         Array.from({ length: G.MONTH_DAYS }, (_, i) => h('i', { class: i + 1 === day ? 'now' : '' })))),
     h('div', { class: 'todos' },
       S.decisions.length
-        ? S.decisions.map((d) => h('button', { class: 'todo', 'data-todo': d.id, onclick: () => G.openPage(d.page), title: 'Seite am Computer öffnen' },
+        ? S.decisions.map((d) => h('button', { class: 'todo' + (d.opened ? '' : ' new'), 'data-todo': d.id, onclick: () => G.openPage(d.page), title: 'Seite am Computer öffnen' },
             h('span', { class: 'todo-emoji' }, d.emoji),
-            h('div', { class: 'todo-body' }, h('span', { class: 'todo-title' }, d.title), h('div', { class: 'todo-bar' }, h('div', { class: 'todo-fill' })))))
+            h('div', { class: 'todo-body' },
+              h('span', { class: 'todo-title' }, d.title),
+              d.opened ? null : h('span', { class: 'todo-hint' }, ' · Link öffnen'),
+              h('div', { class: 'todo-bar' }, h('div', { class: 'todo-fill' })))))
         : h('div', { class: 'todo-empty' }, 'Keine Aufgaben. Mama ist gerade beschäftigt 😌')),
     h('div', { class: 'hearts', title: `Mamas Laune: ${S.hearts} von ${G.MAX_HEARTS}` },
       h('span', { class: 'hearts-label' }, 'Mamas Laune'),
       h('div', {}, Array.from({ length: G.MAX_HEARTS }, (_, i) => h('span', { class: 'heart' + (i < S.hearts ? ' on' : '') }, i < S.hearts ? '❤' : '♡')))),
+    h('button', { class: 'pause-btn', title: isMuted() ? 'Ton an' : 'Ton aus', onclick: () => { unlockAudio(); toggleMute(); G.invalidate('top'); } }, isMuted() ? '🔇' : '🔊'),
     h('button', { class: 'pause-btn', title: 'Pause (Leertaste)', onclick: () => G.togglePause() }, '⏸'),
   );
 }
@@ -275,7 +292,7 @@ function finePrint() {
       h('div', { class: 'fine-title' }, 'Kleingedrucktes · ' + f.title),
       h('p', { class: 'fine-body' }, f.body),
       h('div', { class: 'fine-foot' },
-        S.decisions.length ? h('span', { class: 'fine-slow' }, '🐢 Beim Lesen läuft Mamas Zeitbalken nur mit ¼ Tempo') : h('span'),
+        S.decisions.length ? h('span', { class: 'fine-slow' }, '⏸ Beim Lesen steht Mamas Zeitbalken still') : h('span'),
         h('button', { class: 'btn primary', onclick: () => G.closeFine() }, 'Schließen'))));
 }
 
@@ -302,6 +319,7 @@ function mail() {
 // Papierstapel
 function renderPapers() {
   const unread = S.papers.filter((p) => !p.read).length;
+  el.papers.classList.toggle('glow', S.papers.some((p) => !p.read && p.kind === 'zettel'));
   el.papers.replaceChildren(
     h('div', { class: 'sheet s3' }), h('div', { class: 'sheet s2' }), h('div', { class: 'sheet s1' }, h('i'), h('i'), h('i'), h('i')),
     h('div', { class: 'papers-label' }, 'Post & Prospekte'),
@@ -345,15 +363,9 @@ function renderOverlay() {
       svg(person('mama'), 'start-mama'),
       h('div', {},
         h('h1', {}, 'Timmy regelt das'),
-        h('p', { class: 'lead' }, 'Du bist Timmy, 12. Mama hat das Haushaltsgeld in deine Hände gelegt. Mama will ständig etwas, und viele Kosten tauchen erst später auf.'),
-        h('ul', {},
-          h('li', {}, '📱 ', h('b', {}, 'Smartphone:'), ' WhatsApp von Mama, Banking und Kalender.'),
-          h('li', {}, '🖥️ ', h('b', {}, 'Computer:'), ' Mamas Links öffnen sich im Browser. In der Mail stehen Bestätigungen und Termine.'),
-          h('li', {}, '📄 ', h('b', {}, 'Papierstapel:'), ' Briefe und Prospekte.'),
-          h('li', {}, '⏳ Für jede Aufgabe hast du 25 Sekunden. Danach macht Mama es selbst, und zwar teuer.'),
-          h('li', {}, '❤️ Ja macht Mama froh, Nein kostet ein Herz. Bei 0 Herzen oder unter 0 € ist Schluss.')),
-        h('p', { class: 'muted' }, 'Ein Monat dauert etwa 5 Minuten. Leertaste = Pause.'),
-        h('button', { class: 'btn primary big', onclick: () => G.begin() }, "Los geht's")));
+        h('p', { class: 'lead' }, 'Du bist Timmy, 12 Jahre alt, Tech-Support deiner Mama. Mama hat das Haushaltsgeld in deine Hände gelegt und will ständig irgendetwas.'),
+        h('p', { class: 'lead' }, h('b', {}, 'Dein Ziel:'), ' Mach Mama glücklich, ohne dass das Geld ausgeht. Kaufst du ihr, was sie will, liebt sie dich. Sagst du Nein, ist sie gekränkt. Sind alle Herzen weg oder das Geld leer, landet ihr auf der Straße.'),
+        h('button', { class: 'btn primary big', onclick: () => { unlockAudio(); G.begin(); } }, "Los geht's")));
   } else if (o === 'pause') {
     card = h('div', { class: 'card' }, h('h1', {}, '⏸ Pause'), h('p', {}, 'Mama wartet. Ausnahmsweise.'), h('button', { class: 'btn primary big', onclick: () => G.togglePause() }, 'Weiter'));
   } else if (o === 'statement') {

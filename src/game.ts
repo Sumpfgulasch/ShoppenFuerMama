@@ -1,10 +1,16 @@
 // Spielkern: Zustand, Uhr, Geld, Herzen, Verträge, Entscheidungen.
 import { euro, round2, clamp } from './util';
 
-export const DAY_SECONDS = 10; // 30 Tage × 10 s = 5 Minuten pro Monat
+import { sfx } from './sound';
+
+/** Ein Tag dauert 4 s – aber nur im Leerlauf. Während einer Aufgabe steht der Kalender. */
+export const DAY_SECONDS = 4;
 export const MONTH_DAYS = 30;
 export const HOUSEHOLD = 300;
-export const DECISION_SECONDS = 25;
+/** Zeit ab dem Öffnen des Links */
+export const DECISION_SECONDS = 60;
+/** Wer den Link gar nicht öffnet, dem nimmt Mama die Sache nach dieser Zeit ab */
+export const UNOPENED_SECONDS = 60;
 export const MAX_HEARTS = 10;
 
 export type Part = 'top' | 'phone' | 'computer' | 'papers' | 'overlay';
@@ -41,6 +47,10 @@ export interface Contract {
 }
 export interface Decision {
   id: string; title: string; emoji: string; page: string;
+  /** Erst wenn der Link geöffnet wurde, läuft der eigentliche Zeitbalken. */
+  opened: boolean;
+  /** Sekunden, die die Aufgabe ungeöffnet herumliegt */
+  wait: number;
   elapsed: number; duration: number; nagIdx: number;
   onTimeout: () => void;
 }
@@ -134,6 +144,7 @@ function endMonth() {
   if (S.over) return;
   S.monthsDone++;
   S.timers = [];
+  sfx('fanfare');
   mama('💖💖💖💖💖💖💖💖💖💖💖💖💖💖');
   mama('Mein TIMMY!!! 🥹🥹🥹 Was würde ich nur ohne dich machen 😭💕 Du bist das Beste, was mir je passiert ist!!! 🌈✨🦄');
   mama('', { voice: '*schnief* Timmy... ich bin so stolz auf dich... *schnief* ... mein kleiner Finanzminister... ich hab dich so lieb 😭💖' });
@@ -159,7 +170,7 @@ export function lose(kind: 'money' | 'hearts') {
   S.over = true;
   S.running = false;
   invalidate();
-  setTimeout(() => { S.overlay = kind === 'money' ? 'lose-money' : 'lose-hearts'; invalidate('overlay'); }, 1800);
+  setTimeout(() => { S.overlay = kind === 'money' ? 'lose-money' : 'lose-hearts'; sfx('lose'); invalidate('overlay'); }, 1800);
 }
 
 // ---------- Geld ----------
@@ -169,6 +180,7 @@ export function pay(amount: number, text: string) {
   S.balance = round2(S.balance - amount);
   S.tx.unshift({ id: nid(), month: S.month, day: today(), text, amount: -amount, balance: S.balance });
   push('bank', 'Meine Bank', `Abbuchung −${euro(amount)} · ${text}\nKontostand: ${euro(S.balance)}`);
+  sfx('debit');
   invalidate('phone', 'computer');
   if (S.balance < 0) lose('money');
 }
@@ -176,7 +188,7 @@ export function pay(amount: number, text: string) {
 export function credit(amount: number, text: string, notify = true) {
   S.balance = round2(S.balance + amount);
   S.tx.unshift({ id: nid(), month: S.month, day: S.lastDay || (S.month > 1 ? MONTH_DAYS : 1), text, amount, balance: S.balance });
-  if (notify) push('bank', 'Meine Bank', `+${euro(amount)} ${text}\nKontostand: ${euro(S.balance)}`);
+  if (notify) { push('bank', 'Meine Bank', `+${euro(amount)} ${text}\nKontostand: ${euro(S.balance)}`); sfx('credit'); }
   invalidate('phone');
 }
 
@@ -185,6 +197,7 @@ export function changeHearts(delta: number) {
   if (S.over) return;
   S.hearts = clamp(S.hearts + delta, 0, MAX_HEARTS);
   hooks.heart(delta);
+  if (delta) sfx(delta > 0 ? 'heartUp' : 'heartDown');
   invalidate('top');
   if (S.hearts <= 0) lose('hearts');
 }
@@ -203,8 +216,10 @@ export function dismissPush(id: number) {
   invalidate('phone');
 }
 
-export function mama(text: string, opts: { link?: ChatMsg['link']; voice?: string } = {}) {
-  S.chat.push({ id: nid(), from: 'mama', text, stamp: `Tag ${today()}`, ...opts });
+export function mama(text: string, opts: { link?: ChatMsg['link']; voice?: string; nag?: boolean } = {}) {
+  const { nag, ...rest } = opts;
+  S.chat.push({ id: nid(), from: 'mama', text, stamp: `Tag ${today()}`, ...rest });
+  sfx(nag ? 'nag' : 'msg');
   if (S.phoneApp !== 'whatsapp') {
     S.unreadChat++;
     push('whatsapp', 'Mama 💖', opts.voice ? '🎤 Sprachnachricht' : text);
@@ -213,6 +228,7 @@ export function mama(text: string, opts: { link?: ChatMsg['link']; voice?: strin
 }
 export function timmy(text: string) {
   S.chat.push({ id: nid(), from: 'timmy', text, stamp: `Tag ${today()}` });
+  sfx('sent');
   invalidate('phone');
 }
 
@@ -239,11 +255,13 @@ export function nextCharge(c: Contract) {
 }
 
 // ---------- Entscheidungen ----------
-export function openDecision(d: Omit<Decision, 'elapsed' | 'duration' | 'nagIdx'>) {
-  S.decisions.push({ ...d, elapsed: 0, duration: DECISION_SECONDS, nagIdx: 0 });
+export function openDecision(d: Omit<Decision, 'elapsed' | 'duration' | 'nagIdx' | 'opened' | 'wait'>) {
+  S.decisions.push({ ...d, opened: false, wait: 0, elapsed: 0, duration: DECISION_SECONDS, nagIdx: 0 });
   invalidate('top', 'computer', 'papers');
 }
 export const isOpen = (id: string) => S.decisions.some((d) => d.id === id);
+/** Aufgabe offen UND ihr Link wurde schon geöffnet */
+export const isStarted = (id: string) => S.decisions.some((d) => d.id === id && d.opened);
 export function closeDecision(id: string) {
   const i = S.decisions.findIndex((d) => d.id === id);
   if (i < 0) return false;
@@ -258,6 +276,8 @@ export function openPage(page: string) {
   S.browserPage = page;
   S.computerApp = 'browser';
   S.finePrint = null;
+  // Der Zeitbalken einer Aufgabe startet erst, wenn ihre Seite geöffnet wird.
+  for (const d of S.decisions) if (d.page === page && !d.opened) { d.opened = true; d.nagIdx = 0; invalidate('top'); }
   hooks.ping();
   invalidate('computer');
 }
@@ -269,22 +289,42 @@ export function openFine(title: string, body: string) { S.finePrint = { title, b
 export function closeFine() { S.finePrint = null; invalidate('computer'); }
 
 // ---------- Zeit ----------
-const NAGS: [number, string][] = [
-  [9, 'Timmy? 🙂'],
-  [16, 'TIMMYYY 😤 Hast du das gesehen?? 👀👀⏰'],
-  [21, 'HALLOOOO?!? 😩😩😩🙏🙏🙏⏳⏳⏳ Sonst mach ich das selbst!!!'],
+/** Drängeln, wenn der Link noch nicht geöffnet wurde (Sekunden seit Eingang) */
+const NAGS_UNOPENED: [number, string][] = [
+  [20, 'Timmy? Hast du meine Nachricht gesehen? 🙂👀'],
+  [40, 'TIMMYYY 😤 Mach mal den Link auf!!! 👀👀⏰'],
+];
+/** Drängeln, während Timmy auf der Seite ist (Sekunden seit Öffnen) */
+const NAGS_OPENED: [number, string][] = [
+  [30, 'Und? Hast du es schon? 🙂'],
+  [45, 'TIMMYYY 😤 Wie lange dauert das denn?? ⏰⏰'],
+  [54, 'HALLOOOO?!? 😩😩😩🙏🙏🙏⏳⏳⏳ Sonst mach ich das selbst!!!'],
 ];
 
 export function tick(dt: number) {
   if (!S.running || S.over) return;
   S.clock += dt;
-  S.t += dt;
 
+  // Es gibt immer höchstens eine Aufgabe. Solange sie offen ist, steht der Kalender.
   for (const d of [...S.decisions]) {
-    d.elapsed += dt * (S.finePrint ? 0.25 : 1); // Kleingedrucktes verlangsamt den Balken
-    while (d.nagIdx < NAGS.length && d.elapsed >= NAGS[d.nagIdx][0]) mama(NAGS[d.nagIdx++][1]);
-    if (d.elapsed >= d.duration) {
-      mama('Dann mach ich das eben selbst!! 😤💅 Ich nehm einfach das Beste!');
+    let timedOut = false;
+    if (!d.opened) {
+      d.wait += dt;
+      while (d.nagIdx < NAGS_UNOPENED.length && d.wait >= NAGS_UNOPENED[d.nagIdx][0]) mama(NAGS_UNOPENED[d.nagIdx++][1], { nag: true });
+      if (d.wait >= UNOPENED_SECONDS) {
+        mama('Du antwortest ja nicht... Dann mach ich das eben selbst!! 😤💅 Ich nehm einfach das Beste!');
+        timedOut = true;
+      }
+    } else {
+      if (!S.finePrint) d.elapsed += dt; // Kleingedrucktes lesen hält die Zeit an
+      while (d.nagIdx < NAGS_OPENED.length && d.elapsed >= NAGS_OPENED[d.nagIdx][0]) mama(NAGS_OPENED[d.nagIdx++][1], { nag: true });
+      if (d.elapsed >= d.duration) {
+        mama('Dann mach ich das eben selbst!! 😤💅 Ich nehm einfach das Beste!');
+        timedOut = true;
+      }
+    }
+    if (timedOut) {
+      sfx('fail');
       d.onTimeout();
       closeDecision(d.id);
       if (S.over) return;
@@ -297,12 +337,29 @@ export function tick(dt: number) {
     due.forEach((x) => x.fn());
   }
 
+  if (S.decisions.length || S.over) return;
+  runDue();
+  if (S.decisions.length || S.over) return;
+
+  // Leerlauf: Die Tage vergehen.
+  S.t = Math.min(S.t + dt, MONTH_DAYS * DAY_SECONDS);
   const day = Math.min(MONTH_DAYS, Math.floor(S.t / DAY_SECONDS) + 1);
-  while (S.lastDay < day && !S.over) {
+  while (S.lastDay < day && !S.over && !S.decisions.length) {
     S.lastDay++;
     onDay();
   }
-  if (S.t >= MONTH_DAYS * DAY_SECONDS && !S.over) endMonth();
+  if (S.t >= MONTH_DAYS * DAY_SECONDS && S.lastDay === MONTH_DAYS && !S.decisions.length && !S.over && !S.scheduled.some((s) => s.abs <= nowAbs())) endMonth();
+}
+
+/** Fällige Ereignisse nacheinander abarbeiten, bis eines eine Aufgabe öffnet. */
+function runDue() {
+  const a = nowAbs();
+  while (!S.over && !S.decisions.length) {
+    const i = S.scheduled.findIndex((s) => s.abs <= a);
+    if (i < 0) break;
+    const [s] = S.scheduled.splice(i, 1);
+    s.fn();
+  }
 }
 
 function onDay() {
@@ -317,13 +374,11 @@ function onDay() {
     if (c.maxCharges && c.charges >= c.maxCharges) c.ended = true;
     if (amt > 0) pay(amt, c.name);
   }
-  // geplante Ereignisse
-  const due = S.scheduled.filter((s) => s.abs <= a);
-  S.scheduled = S.scheduled.filter((s) => s.abs > a);
-  for (const s of due) if (!S.over) s.fn();
   // Kalender-Erinnerungen
   for (const r of S.reminders) {
-    if (!r.fired && r.abs === a) { r.fired = true; push('kalender', 'Kalender', '📅 ' + r.text); }
+    if (!r.fired && r.abs === a) { r.fired = true; push('kalender', 'Kalender', '📅 ' + r.text); sfx('bell'); }
   }
+  // geplante Ereignisse
+  runDue();
   invalidate('top', 'phone', 'computer');
 }

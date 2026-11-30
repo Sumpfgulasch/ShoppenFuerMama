@@ -221,15 +221,15 @@ button:disabled { cursor: not-allowed; }
 .shop-card-flag { position: absolute; top: 4px; left: 4px; background: #d00; color: #fff; font-size: 10px; padding: 1px 4px; border-radius: 4px; font-weight: 700; }
 
 /* Futterflitzer */
-.food { background: #f3fbf5; }
-.food-head { display: flex; justify-content: space-between; align-items: center; background: #19a463; color: #fff; padding: 12px 24px; }
+.food { --brand: #19a463; background: #f6f8f6; }
+.food-head { display: flex; justify-content: space-between; align-items: center; background: var(--brand); color: #fff; padding: 12px 24px; }
 .food-logo { font-size: 22px; font-weight: 800; }
 .food-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; padding: 16px 20px; }
 .food-card { background: #fff; border-radius: 14px; padding: 14px; text-align: center; }
 .food-img { font-size: 60px; }
 .food-card h3 { margin: 6px 0 2px; font-size: 16px; }
-.food-price { font-weight: 800; color: #19a463; margin-bottom: 8px; }
-.food-card .btn { background: #19a463; }
+.food-price { font-weight: 800; color: var(--brand); margin-bottom: 8px; }
+.food-card .btn { background: var(--brand); }
 
 /* ---------------- Smartphone ---------------- */
 .phone-stand { position: absolute; left: 1250px; top: 800px; width: 270px; height: 44px; background: #3a3046; border-radius: 8px 8px 0 0; }
@@ -420,3 +420,13 @@ button:disabled { cursor: not-allowed; }
 .door { position: absolute; left: 300px; bottom: 52px; width: 130px; height: 216px; }
 .doorstep .timmy-fig { left: 430px; width: 110px; height: 146px; }
 .backpack { position: absolute; left: 520px; bottom: 30px; font-size: 54px; }
+
+/* Aufgabe noch nicht geöffnet */
+.todo.new { border-color: #9b8fb0; animation: drop .3s, nudge 1.6s ease-in-out infinite; }
+.todo-hint { font-size: 12px; color: #c9b8ff; }
+@keyframes nudge { 0%, 100% { transform: none; } 50% { transform: translateY(-2px); } }
+/* Zettel von Mama will gelesen werden */
+.papers.glow .sheet.s1 { animation: glow 1.4s ease-in-out infinite; }
+@keyframes glow { 50% { box-shadow: 0 0 0 6px rgba(255,111,168,.55); transform: rotate(-2deg) translateY(-4px); } }
+.start-card .lead { margin: 0 0 14px; }
+.start-card .btn { margin-top: 8px; }

@@ -2,6 +2,7 @@ import './style.css';
 import * as G from './game';
 import './events';
 import { mount, render, update } from './ui';
+import { unlockAudio } from './sound';
 
 const stage = document.getElementById('stage')!;
 
@@ -14,6 +15,8 @@ fit();
 
 mount(stage);
 G.newGame();
+// Audio darf erst nach einer Nutzeraktion starten
+window.addEventListener('pointerdown', unlockAudio, { once: true });
 
 window.addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).tagName === 'INPUT') return;

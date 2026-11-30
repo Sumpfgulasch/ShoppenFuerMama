@@ -20,7 +20,8 @@ npm run build    # statische Seite in dist/
 
 | Datei | Inhalt |
 | --- | --- |
-| `src/game.ts` | Spielkern: Uhr (10 s = 1 Tag), Geld, Herzen, Verträge, Entscheidungen mit 25-s-Balken |
+| `src/game.ts` | Spielkern: Uhr (4 s = 1 Tag, nur im Leerlauf), Geld, Herzen, Verträge, immer nur eine Aufgabe mit 60-s-Balken ab Öffnen des Links |
+| `src/sound.ts` | Alle Sounds, live erzeugt mit Web Audio |
 | `src/events.ts` | Ereignisse, Folgeereignisse und ihre Webseiten, Monatsplan |
 | `src/ui.ts` | Schreibtisch, Smartphone (WhatsApp, Banking, Kalender), Computer (Browser, Mail), Papierstapel, Overlays |
 | `src/art.ts` | Flache SVG-Figuren |
@@ -28,4 +29,4 @@ npm run build    # statische Seite in dist/
 
 Ereignisse sind datengetrieben (`ABOS`, `RATEN`, `SHOPS`, `FOOD`). Ab Monat 2 kommen Varianten der bekannten Ereignisse (Meditations-App, Klangschalen, Glitzerhülle …).
 
-Debug in der Browser-Konsole: `game.S` ist der Spielzustand, `game.tick(10)` spult 1 Tag vor.
+Debug in der Browser-Konsole: `game.S` ist der Spielzustand, `game.tick(0.1)` rückt die Spielzeit um 0,1 s vor.

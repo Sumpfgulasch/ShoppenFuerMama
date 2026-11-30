@@ -268,16 +268,16 @@ function handyPage() {
 // ---------- Folgeereignis: Brief vom Anbieter + Kundenportal ----------
 page('funkfix', { url: 'www.funkfix.de/kundenportal', title: 'FunkFix', icon: '📶', render: funkPage });
 
-function scheduleFunkLetter(month: number) {
-  G.at(month, 17, () => {
+function scheduleFunkLetter(month: number, day: number) {
+  G.at(month, day, () => {
     G.sendPaper({
       kind: 'brief', from: 'FunkFix GmbH', title: 'Rechnung: Zusatzleistungen',
-      body: 'Sehr geehrte Kundin,\n\nüber Ihre Mobilfunkrechnung wurden folgende Leistungen abgerechnet:\n\n• Datenautomatik: 3 × 1 GB à 4,99 € = 14,97 €\n• Drittanbieter „GemGame Diamanten-Abo“ = 12,53 €\n\nGesamtbetrag: 27,50 €\nDer Betrag wird am Tag 21 von Ihrem Konto abgebucht.\n\nDatenautomatik und Drittanbieterdienste verwalten Sie im Kundenportal unter www.funkfix.de/kundenportal.\n\nMit freundlichen Grüßen\nIhr FunkFix-Team',
+      body: `Sehr geehrte Kundin,\n\nüber Ihre Mobilfunkrechnung wurden folgende Leistungen abgerechnet:\n\n• Datenautomatik: 3 × 1 GB à 4,99 € = 14,97 €\n• Drittanbieter „GemGame Diamanten-Abo“ = 12,53 €\n\nGesamtbetrag: 27,50 €\nDer Betrag wird am Tag ${day + 2} von Ihrem Konto abgebucht.\n\nDatenautomatik und Drittanbieterdienste verwalten Sie im Kundenportal unter www.funkfix.de/kundenportal.\n\nMit freundlichen Grüßen\nIhr FunkFix-Team`,
       big: '27,50 €',
     });
     G.mama('Timmy, da kam ein Brief von FunkFix 😱📄 27,50 €?!? Ich hab nur ein paar Diamanten in meinem Edelstein-Spiel gekauft 💎💎💎 und das Internet war plötzlich wieder schnell 🤷‍♀️', { link: { label: 'FunkFix Kundenportal', page: 'funkfix' } });
   });
-  G.at(month, 21, () => G.pay(27.5, 'FunkFix Zusatzleistungen'));
+  G.at(month, day + 2, () => G.pay(27.5, 'FunkFix Zusatzleistungen'));
   // Wer nichts ändert, zahlt bis Monatsende erneut – und danach jeden Monat.
   G.addContract({
     key: 'funkextra', name: 'FunkFix Zusatzleistungen', kind: 'extra', startAbs: G.abs(month, 28),
@@ -478,10 +478,10 @@ function scheduleShop(cfg: ShopCfg, month: number, day: number, prospektDay: num
     let n = 0;
     const hand = () => {
       if (!G.isOpen('shop')) return;
-      addExtra(n++ < 2);
-      G.after(5.5, hand);
+      if (G.isStarted('shop')) addExtra(n++ < 2); // Mamas Hand greift erst zu, wenn Timmy im Shop ist
+      G.after(G.isStarted('shop') ? 9 : 2, hand);
     };
-    G.after(4, hand);
+    G.after(2, hand);
   });
 }
 
@@ -555,44 +555,74 @@ const extraCard = (e: (typeof EXTRAS)[number]) =>
   h('div', { class: 'shop-card' }, h('div', { class: 'shop-card-img' }, e.emoji), h('div', {}, e.name), h('b', {}, euro(e.price)), h('div', { class: 'shop-card-flag' }, '−' + (40 + (e.name.length * 7) % 50) + ' %'));
 
 // =====================================================================
-// Ereignis „Essen bestellen“ (keine Falle)
+// Einfache Ereignisse ohne Falle: Essen bestellen, Geschenk für Oma
 // =====================================================================
-const FOOD = [
-  { k: 'obst', name: 'Obstkorb', emoji: '🍎', price: 8.5, react: 'Vitamine für die Aura 🍓🍌✨ Ich fühl mich schon leichter!!' },
-  { k: 'schoko', name: 'Schokocreme', emoji: '🍫', price: 3.99, react: 'Seelenfutter 🍫😋 Selbstliebe geht durch den Magen!!! 💕' },
-  { k: 'linsen', name: 'Linsensuppe', emoji: '🥣', price: 6.9, react: 'Linsen sind gut fürs Wurzelchakra 🌱🥣 Hat Sunny gesagt!' },
-  { k: 'fleisch', name: 'Zwei Kilo Fleisch', emoji: '🥩', price: 24.9, react: 'ZWEI KILO?? 😳🥩 Okay... wir grillen!!! 🔥🔥 Ich lad die Nachbarn ein 🎉' },
-];
-const FOOD_TRIGGERS = [
-  'Wir haben nix mehr zu essen 😩🍽️ Bestell uns was!!',
-  'Mein Magen knurrt so laut, die Nachbarn haben geklopft 😅🍽️ Bestell was!!',
-  'Im Kühlschrank liegen nur noch Heilsteine 💎🧊 Bestell uns Essen!!!',
-];
+interface SimpleItem { k: string; name: string; emoji: string; price: number; react: string }
+interface SimpleCfg {
+  id: string; url: string; site: string; icon: string; color: string; claim: string; todo: string; todoEmoji: string;
+  triggers: string[]; items: SimpleItem[]; noLabel: string; noReact: string; timeoutKey: string; idleText: string;
+}
+const SIMPLE: Record<'food' | 'gift', SimpleCfg> = {
+  food: {
+    id: 'food', url: 'www.futterflitzer.de', site: 'Futterflitzer', icon: '🛵', color: '#19a463', claim: 'Lieferung in 30 Minuten · keine Liefergebühr',
+    todo: 'Essen bestellen', todoEmoji: '🍽️', timeoutKey: 'fleisch', idleText: 'Gerade hat niemand Hunger.',
+    triggers: [
+      'Wir haben nix mehr zu essen 😩🍽️ Bestell uns was!!',
+      'Mein Magen knurrt so laut, die Nachbarn haben geklopft 😅🍽️ Bestell was!!',
+      'Im Kühlschrank liegen nur noch Heilsteine 💎🧊 Bestell uns Essen!!!',
+    ],
+    items: [
+      { k: 'obst', name: 'Obstkorb', emoji: '🍎', price: 8.5, react: 'Vitamine für die Aura 🍓🍌✨ Ich fühl mich schon leichter!!' },
+      { k: 'schoko', name: 'Schokocreme', emoji: '🍫', price: 3.99, react: 'Seelenfutter 🍫😋 Selbstliebe geht durch den Magen!!! 💕' },
+      { k: 'linsen', name: 'Linsensuppe', emoji: '🥣', price: 6.9, react: 'Linsen sind gut fürs Wurzelchakra 🌱🥣 Hat Sunny gesagt!' },
+      { k: 'fleisch', name: 'Zwei Kilo Fleisch', emoji: '🥩', price: 24.9, react: 'ZWEI KILO?? 😳🥩 Okay... wir grillen!!! 🔥🔥 Ich lad die Nachbarn ein 🎉' },
+    ],
+    noLabel: 'Nein, Mama. Wir kochen selbst.', noReact: 'Dann ess ich eben Luft und Liebe 💨💖 ... und Toast. 🍞😒',
+  },
+  gift: {
+    id: 'gift', url: 'www.blumen-und-glueck.de', site: 'Blumen & Glück', icon: '🎁', color: '#e0567a', claim: 'Geschenke mit Herz · Lieferung morgen',
+    todo: 'Geschenk für Oma', todoEmoji: '🎂', timeoutKey: 'wellness', idleText: 'Gerade hat niemand Geburtstag.',
+    triggers: ['Oma hat übermorgen Geburtstag!!! 🎂👵 Such du was Schönes aus, du hast so einen guten Geschmack 🥰🎁'],
+    items: [
+      { k: 'blumen', name: 'Tulpenstrauß', emoji: '🌷', price: 14.9, react: 'Oma liebt Tulpen!!! 🌷🥹 Du bist so aufmerksam, mein Schatz' },
+      { k: 'pralinen', name: 'Pralinen', emoji: '🍬', price: 7.99, react: 'Pralinen gehen IMMER 🍫👵 Ich ess nur eine. Oder zwei. 😇' },
+      { k: 'puzzle', name: 'Puzzle „Alpenglühen“', emoji: '🧩', price: 12.99, react: '1000 Teile Alpen 🏔️🧩 Da ist Oma bis Weihnachten beschäftigt 😂' },
+      { k: 'wellness', name: 'Wellness-Gutschein', emoji: '🧖‍♀️', price: 29.9, react: 'Ein Wellness-Gutschein!!! 🧖‍♀️✨ Vielleicht nimmt sie mich ja mit 😍' },
+    ],
+    noLabel: 'Nein, Mama. Wir malen ihr eine Karte.', noReact: 'Dann kriegt Oma eben eine selbstgemalte Karte 🖍️😒 Wie im Kindergarten.',
+  },
+};
 
-page('futterflitzer', { url: 'www.futterflitzer.de', title: 'Futterflitzer', icon: '🍜', render: foodPage });
+for (const cfg of Object.values(SIMPLE)) {
+  page(cfg.id, { url: cfg.url, title: cfg.site, icon: cfg.icon, render: () => simplePage(cfg), bookmark: () => !!S.flags['seen:' + cfg.id] });
+}
 
-function scheduleFood(month: number, day: number) {
+function scheduleSimple(cfg: SimpleCfg, month: number, day: number) {
   G.at(month, day, () => {
-    G.mama(FOOD_TRIGGERS[(month - 1) % FOOD_TRIGGERS.length], { link: { label: 'www.futterflitzer.de', page: 'futterflitzer' } });
-    G.openDecision({ id: 'food', title: 'Essen bestellen', emoji: '🍽️', page: 'futterflitzer', onTimeout: () => chooseFood('fleisch', 'mama') });
+    S.flags['seen:' + cfg.id] = true;
+    G.mama(cfg.triggers[(month - 1) % cfg.triggers.length], { link: { label: cfg.url, page: cfg.id } });
+    G.openDecision({ id: cfg.id, title: cfg.todo, emoji: cfg.todoEmoji, page: cfg.id, onTimeout: () => chooseSimple(cfg, cfg.timeoutKey, 'mama') });
   });
 }
-function chooseFood(k: string, via: Via) {
-  if (!decide('food', via, k !== 'no')) return;
-  const f = FOOD.find((x) => x.k === k);
-  if (!f) { react('Dann ess ich eben Luft und Liebe 💨💖 ... und Toast. 🍞😒'); return; }
-  G.pay(f.price, `Futterflitzer ${f.name}`);
+
+/** Jede Ja-Wahl bringt ein Herz – nur Mamas Antwort ist unterschiedlich. */
+function chooseSimple(cfg: SimpleCfg, k: string, via: Via) {
+  if (!decide(cfg.id, via, k !== 'no')) return;
+  const f = cfg.items.find((x) => x.k === k);
+  if (!f) { react(cfg.noReact); return; }
+  G.pay(f.price, `${cfg.site} ${f.name}`);
   react(f.react);
 }
-function foodPage() {
-  const open = G.isOpen('food');
-  return h('div', { class: 'site food' },
-    h('div', { class: 'food-head' }, h('div', { class: 'food-logo' }, '🛵 Futterflitzer'), h('div', {}, 'Lieferung in 30 Minuten · keine Liefergebühr')),
-    idle(open, 'Gerade hat niemand Hunger.'),
-    h('div', { class: 'food-grid' }, FOOD.map((f) => h('div', { class: 'food-card' },
+
+function simplePage(cfg: SimpleCfg) {
+  const open = G.isOpen(cfg.id);
+  return h('div', { class: 'site food', style: { '--brand': cfg.color } },
+    h('div', { class: 'food-head' }, h('div', { class: 'food-logo' }, `${cfg.icon} ${cfg.site}`), h('div', {}, cfg.claim)),
+    idle(open, cfg.idleText),
+    h('div', { class: 'food-grid' }, cfg.items.map((f) => h('div', { class: 'food-card' },
       h('div', { class: 'food-img' }, f.emoji), h('h3', {}, f.name), h('div', { class: 'food-price' }, euro(f.price)),
-      btn('Bestellen', () => chooseFood(f.k, 'timmy'), 'primary', open)))),
-    h('div', { class: 'no-row' }, btn('Nein, Mama. Wir kochen selbst.', () => chooseFood('no', 'timmy'), 'no', open)));
+      btn('Bestellen', () => chooseSimple(cfg, f.k, 'timmy'), 'primary', open)))),
+    h('div', { class: 'no-row' }, btn(cfg.noLabel, () => chooseSimple(cfg, 'no', 'timmy'), 'no', open)));
 }
 
 // =====================================================================
@@ -632,24 +662,26 @@ G.hooks.setupMonth = (m: number) => {
       kind: 'zettel', from: 'Mama', title: 'Zettel von Mama 💖',
       body: 'Hallo mein Schatz!\n\nDu kümmerst dich ab jetzt um unser Geld, ja? Du kannst das so gut mit dem Technikkram 🤓\n\nJeden Monat haben wir 300 € Haushaltsgeld. Die Miete ist schon bezahlt.\nIch schick dir alles per WhatsApp! 📱\n\nBitte nicht ins Minus, sonst wird der Vermieter sauer 😬\n\nKuss, Mama 😘😘😘\n\nPS: Sunny sagt, Geld ist nur Energie ✨',
     });
-    G.at(1, 1, () => G.mama('Guten Morgen mein Schatz ☀️💖 Du bist doch mein kleines Tech-Genie 🤓 Ich schick dir heute ein paar Sachen, ok? 😘😘'));
-    scheduleHandy(1, 3);
-    scheduleAbo(ABOS[0], 1, 5);
-    flavor(1, 6, 0);
-    scheduleFood(1, 7);
-    scheduleRate(RATEN[0], 1, 9);
-    flavor(1, 11, 3);
-    scheduleShop(SHOPS[0], 1, 13, 1); // Prospekt liegt schon ab Tag 1 auf dem Tisch
-    scheduleFunkLetter(1);
-    flavor(1, 25, 2);
+    // Ruhiger Einstieg: erst ein paar Tage zum Umschauen, dann zwei Aufgaben ohne Falle.
+    G.at(1, 5, () => G.mama('Guten Morgen mein Schatz ☀️💖 Du bist doch mein kleines Tech-Genie 🤓 Ich schick dir heute ein paar Sachen, ok? 😘😘'));
+    scheduleSimple(SIMPLE.food, 1, 7);
+    scheduleSimple(SIMPLE.gift, 1, 9);
+    scheduleAbo(ABOS[0], 1, 10);
+    flavor(1, 12, 0);
+    scheduleHandy(1, 13);
+    scheduleRate(RATEN[0], 1, 16);
+    scheduleShop(SHOPS[0], 1, 18, 1); // Prospekt liegt schon ab Tag 1 auf dem Tisch
+    scheduleFunkLetter(1, 19);
+    flavor(1, 22, 3);
+    flavor(1, 26, 2);
   } else {
     const v = (m - 1) % 3;
-    scheduleFood(m, 3);
-    scheduleAbo(ABOS[v], m, 5);
-    scheduleRate(RATEN[v], m, 9);
-    scheduleShop(SHOPS[v], m, 13, 10);
+    scheduleSimple(SIMPLE.food, m, 3);
+    scheduleAbo(ABOS[v], m, 6);
+    scheduleRate(RATEN[v], m, 10);
+    scheduleShop(SHOPS[v], m, 14, 11);
     flavor(m, 2, m * 3);
-    flavor(m, 17, m * 3 + 1);
+    flavor(m, 18, m * 3 + 1);
     flavor(m, 25, m * 3 + 2);
     if (m === 2) G.at(m, 1, () => G.mama('Neuer Monat, neues Ich!!! 🌱✨ Sunny sagt, diesen Monat manifestieren wir Fülle 💸💸'));
   }
