@@ -6,7 +6,7 @@ import { pages, pageOrder } from './pages';
 import { person, boxes, door } from './art';
 import { sfx, unlockAudio, toggleMute, isMuted } from './sound';
 
-const el = {} as Record<'stage' | 'top' | 'screen' | 'monitor' | 'phone' | 'papers' | 'papersModal' | 'overlay', HTMLElement>;
+const el = {} as Record<'stage' | 'top' | 'screen' | 'monitor' | 'phone' | 'phoneApp' | 'pushes' | 'papers' | 'papersModal' | 'overlay', HTMLElement>;
 let lastChatLen = 0;
 let lastTick = 0;
 
@@ -26,7 +26,11 @@ export function mount(stage: HTMLElement) {
     h('div', { class: 'keyboard' }, Array.from({ length: 36 }, () => h('i'))), h('div', { class: 'mouse' }),
     (el.papers = h('button', { class: 'papers', title: 'Papierstapel', onclick: () => { S.papersOpen = true; G.invalidate('papers'); } })),
     h('div', { class: 'phone-stand' }),
-    (el.phone = h('div', { class: 'phone' })),
+    (el.phone = h('div', { class: 'phone' },
+      h('div', { class: 'phone-screen' },
+        (el.phoneApp = h('div', { class: 'phone-app' })),
+        (el.pushes = h('div', { class: 'pushes' })),
+        h('button', { class: 'home-bar', title: 'Home', onclick: () => openApp('home') })))),
     (el.top = h('div', { class: 'topbar' })),
     (el.papersModal = h('div', { class: 'papers-modal' })),
     (el.overlay = h('div', { class: 'overlay' })),
@@ -42,7 +46,7 @@ export function render() {
   G.dirty.clear();
   const fns: Record<Part, () => void> = {
     top: () => renderTop(),
-    phone: () => keep(el.phone, renderPhone),
+    phone: () => { keep(el.phoneApp, renderPhone); renderPushes(); },
     computer: () => keep(el.screen, renderComputer),
     papers: () => keep(el.papersModal, renderPapers),
     overlay: () => renderOverlay(),
@@ -128,7 +132,7 @@ function renderTop() {
         : h('div', { class: 'todo-empty' }, 'Keine Aufgaben. Mama ist gerade beschäftigt 😌')),
     h('div', { class: 'hearts', title: `Mamas Laune: ${S.hearts} von ${G.MAX_HEARTS}` },
       h('span', { class: 'hearts-label' }, 'Mamas Laune'),
-      h('div', {}, Array.from({ length: G.MAX_HEARTS }, (_, i) => h('span', { class: 'heart' + (i < S.hearts ? ' on' : '') }, i < S.hearts ? '❤' : '♡')))),
+      h('div', {}, Array.from({ length: G.MAX_HEARTS }, (_, i) => h('span', { class: 'heart' + (i < S.hearts ? ' on' : '') }, '❤')))),
     h('button', { class: 'pause-btn', title: isMuted() ? 'Ton an' : 'Ton aus', onclick: () => { unlockAudio(); toggleMute(); G.invalidate('top'); } }, isMuted() ? '🔇' : '🔊'),
     h('button', { class: 'pause-btn', title: 'Pause (Leertaste)', onclick: () => G.togglePause() }, '⏸'),
   );
@@ -142,19 +146,35 @@ function renderPhone() {
   else if (S.phoneApp === 'bank') app = bank();
   else if (S.phoneApp === 'kalender') app = calendar();
   else app = home();
-  el.phone.replaceChildren(
-    h('div', { class: 'phone-screen' },
-      h('div', { class: 'status' }, h('span', {}, `Tag ${G.today()}`), h('span', { class: 'notch' }), h('span', {}, '📶 🔋')),
-      app,
-      h('div', { class: 'pushes' }, S.pushes.map((p) => h('button', {
-        class: 'push push-' + p.app,
-        onclick: () => { openApp(p.app); G.dismissPush(p.id); },
-      }, h('div', { class: 'push-icon' }, appIcon(p.app)), h('div', {}, h('b', {}, p.title), h('div', { class: 'push-text' }, p.text))))),
-      h('button', { class: 'home-bar', title: 'Home', onclick: () => openApp('home') })));
+  el.phoneApp.replaceChildren(
+    h('div', { class: 'status' }, h('span', {}, `Tag ${G.today()}`), h('span', { class: 'notch' }), h('span', {}, '📶 🔋')),
+    app);
   if (S.phoneApp === 'whatsapp') {
-    const chat = el.phone.querySelector<HTMLElement>('.chat');
+    const chat = el.phoneApp.querySelector<HTMLElement>('.chat');
     if (chat && S.chat.length !== lastChatLen) requestAnimationFrame(() => (chat.scrollTop = chat.scrollHeight));
     lastChatLen = S.chat.length;
+  }
+}
+
+/**
+ * Push-Banner werden nicht neu gezeichnet, sondern abgeglichen: Nur neue Banner
+ * fahren ein, nur entfernte fahren aus. (Vorher startete bei jedem Neuzeichnen des
+ * Handys die Einflug-Animation von vorn – eine Nachricht wirkte wie drei.)
+ */
+function renderPushes() {
+  const ids = new Set(S.pushes.map((p) => String(p.id)));
+  el.pushes.querySelectorAll<HTMLElement>('.push').forEach((n) => {
+    if (!ids.has(n.dataset.id!) && !n.classList.contains('out')) {
+      n.classList.add('out');
+      setTimeout(() => n.remove(), 250);
+    }
+  });
+  for (const p of S.pushes) {
+    if (el.pushes.querySelector(`[data-id="${p.id}"]`)) continue;
+    el.pushes.append(h('button', {
+      class: 'push push-' + p.app, 'data-id': p.id,
+      onclick: () => { openApp(p.app); G.dismissPush(p.id); },
+    }, h('div', { class: 'push-icon' }, appIcon(p.app)), h('div', {}, h('b', {}, p.title), h('div', { class: 'push-text' }, p.text))));
   }
 }
 
@@ -187,7 +207,9 @@ function whatsapp() {
   return h('div', { class: 'app wa' },
     appHead('', 'wa-head', h('div', { class: 'wa-contact' }, svg(person('mama'), 'avatar'), h('div', {}, h('b', {}, 'Mama 💖'), h('small', {}, S.decisions.length ? 'schreibt…' : 'online')))),
     h('div', { class: 'chat', 'data-scroll': 'chat' },
-      S.chat.map((m) => h('div', { class: 'bubble ' + m.from },
+      S.chat.map((m) => [
+        m.id === S.chatDivider ? h('div', { class: 'chat-divider' }, h('span', {}, `Neue Nachrichten · ${m.stamp}`)) : null,
+        h('div', { class: 'bubble ' + m.from },
         m.voice
           ? h('button', { class: 'voice', onclick: () => { m.showText = !m.showText; G.invalidate('phone'); } },
               h('span', { class: 'play' }, '▶'), h('span', { class: 'wave' }, Array.from({ length: 18 }, (_, i) => h('i', { style: { height: 4 + ((i * 37) % 14) + 'px' } }))), h('small', {}, '0:' + String(8 + (m.id % 40)).padStart(2, '0')))
@@ -195,7 +217,7 @@ function whatsapp() {
         m.voice && m.showText ? h('div', { class: 'transcript' }, '„' + m.voice + '“') : null,
         m.text ? h('div', {}, m.text) : null,
         m.link ? h('button', { class: 'wa-link', onclick: () => G.openPage(m.link!.page) }, h('b', {}, '🔗 ' + m.link.label), h('small', {}, 'Tippen: am Computer öffnen')) : null,
-        h('span', { class: 'time' }, m.stamp)))),
+        h('span', { class: 'time' }, m.stamp))])),
     h('div', { class: 'wa-replies' }, ['👍', 'Mach ich!', 'Moment…', '🙄'].map((t) => h('button', { onclick: () => quickReply(t) }, t))));
 }
 
@@ -275,14 +297,28 @@ function renderComputer() {
 
 function browser() {
   const p = pages[S.browserPage] ?? pages.start;
+  // Während einer Aufgabe gibt es keine Lesezeichen und kein Zurück: nur die Seite der Aufgabe.
+  const task = S.decisions[0];
   return h('div', { class: 'browser' },
     h('div', { class: 'addr' },
-      h('button', { class: 'nav', disabled: !S.history.length, onclick: () => G.back() }, '←'),
-      h('button', { class: 'nav', onclick: () => G.openPage('start') }, '⌂'),
+      task ? null : h('button', { class: 'nav', disabled: !S.history.length, onclick: () => G.back() }, '←'),
+      task ? null : h('button', { class: 'nav', onclick: () => G.openPage('start') }, '⌂'),
       h('div', { class: 'url' }, '🔒 ' + p.url)),
-    h('div', { class: 'bookmarks' }, pageOrder.filter((id) => pages[id].bookmark?.() ?? true).map((id) =>
-      h('button', { class: id === S.browserPage ? 'on' : '', onclick: () => G.openPage(id) }, pages[id].icon + ' ' + pages[id].title))),
-    h('div', { class: 'page', 'data-scroll': 'page:' + S.browserPage }, p.render()));
+    task
+      ? h('div', { class: 'bookmarks locked' }, `${task.emoji} Mamas Aufgabe: ${task.title}`)
+      : h('div', { class: 'bookmarks' }, pageOrder.filter((id) => pages[id].bookmark?.() ?? true).map((id) =>
+          h('button', { class: id === S.browserPage ? 'on' : '', onclick: () => G.openPage(id) }, pages[id].icon + ' ' + pages[id].title))),
+    h('div', { class: 'page', 'data-scroll': 'page:' + S.browserPage }, S.thanks?.page === S.browserPage ? thanksView(S.thanks) : p.render()));
+}
+
+function thanksView(t: NonNullable<G.GameState['thanks']>) {
+  return h('div', { class: 'site thanks' },
+    h('div', { class: 'thanks-card' },
+      h('div', { class: 'thanks-emoji' }, t.emoji),
+      h('div', { class: 'thanks-check' }, '✓'),
+      h('h1', {}, t.title),
+      t.lines.map((l) => h('p', {}, l)),
+      h('button', { class: 'btn primary', onclick: () => G.closeThanks() }, 'Zurück zur Seite')));
 }
 
 function finePrint() {

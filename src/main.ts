@@ -44,3 +44,4 @@ requestAnimationFrame(frame);
 
 // Debug-Zugriff im Browser: window.game
 (window as any).game = G;
+(window as any).ui = { render, update };

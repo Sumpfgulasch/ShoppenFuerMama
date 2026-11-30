@@ -11,7 +11,7 @@ export const HOUSEHOLD = 300;
 export const DECISION_SECONDS = 60;
 /** Wer den Link gar nicht öffnet, dem nimmt Mama die Sache nach dieser Zeit ab */
 export const UNOPENED_SECONDS = 60;
-export const MAX_HEARTS = 10;
+export const MAX_HEARTS = 5;
 
 export type Part = 'top' | 'phone' | 'computer' | 'papers' | 'overlay';
 export type PhoneApp = 'home' | 'whatsapp' | 'bank' | 'kalender';
@@ -27,6 +27,8 @@ export interface ChatMsg {
   from: 'mama' | 'timmy';
   text: string;
   stamp: string;
+  /** Spieltag (absolut), an dem die Nachricht kam */
+  abs: number;
   link?: { label: string; page: string };
   voice?: string; // Transkript einer Sprachnachricht
   showText?: boolean;
@@ -69,7 +71,13 @@ export interface GameState {
   phoneApp: PhoneApp; browserPage: string; history: string[]; computerApp: 'browser' | 'mail';
   openMail: number | null; openPaper: number | null; papersOpen: boolean;
   finePrint: null | { title: string; body: string };
+  /** Danke-Seite nach einer Bestellung, ersetzt die Shopseite bis man weiterklickt */
+  thanks: null | { page: string; emoji: string; title: string; lines: string[] };
+  /** Bis zu dieser Spielzeit steht der Kalender (Atempause) */
+  holdUntil: number;
   calSel: number | null; calMonth: number;
+  /** Nachricht, über der die Trennlinie „Neue Nachrichten“ steht */
+  chatDivider: number | null;
 }
 
 export let S: GameState;
@@ -104,6 +112,13 @@ export function atAbs(a: number, fn: () => void) { S.scheduled.push({ abs: a, fn
 export function inDays(n: number, fn: () => void) { atAbs(nowAbs() + n, fn); }
 /** Verzögerung in Spielsekunden (pausiert mit dem Spiel). */
 export function after(sec: number, fn: () => void) { S.timers.push({ at: S.clock + sec, fn }); }
+/** Kalender für ein paar Sekunden anhalten, damit der Spieler durchatmen und lesen kann. */
+export function hold(sec: number) { S.holdUntil = Math.max(S.holdUntil, S.clock + sec); }
+/** Pause nach jeder erledigten Aufgabe, bevor die Tage weiterlaufen */
+export const AFTER_TASK_HOLD = 8;
+/** Pause zwischen Bestellen und Bank-Push und zwischen Bank-Push und Mamas Antwort */
+export const BANK_DELAY = 0.5;
+export const REACT_DELAY = 3.5;
 
 // ---------- Spielstart / Monate ----------
 export function newGame() {
@@ -111,14 +126,14 @@ export function newGame() {
   S = {
     month: 1, t: 0, clock: 0, lastDay: 0,
     running: false, over: false, overlay: 'start', monthsDone: 0,
-    balance: 0, hearts: 5,
+    balance: 0, hearts: 3,
     chat: [], unreadChat: 0, tx: [], mails: [], papers: [], reminders: [],
     contracts: [], decisions: [], pushes: [], scheduled: [], timers: [],
     funk: { datenautomatik: true, sperre: false, tarif: 'FunkFix Basic (alter Vertrag)' },
     flags: {},
     phoneApp: 'home', browserPage: 'start', history: [], computerApp: 'browser',
-    openMail: null, openPaper: null, papersOpen: false, finePrint: null,
-    calSel: null, calMonth: 1,
+    openMail: null, openPaper: null, papersOpen: false, finePrint: null, thanks: null, holdUntil: 0,
+    calSel: null, calMonth: 1, chatDivider: null,
   };
   credit(HOUSEHOLD, 'Haushaltsgeld (Miete ist schon weg)', false);
   hooks.setupMonth(1);
@@ -179,10 +194,11 @@ export function pay(amount: number, text: string) {
   if (amount <= 0 || S.over) return;
   S.balance = round2(S.balance - amount);
   S.tx.unshift({ id: nid(), month: S.month, day: today(), text, amount: -amount, balance: S.balance });
-  push('bank', 'Meine Bank', `Abbuchung −${euro(amount)} · ${text}\nKontostand: ${euro(S.balance)}`);
-  sfx('debit');
+  const bal = S.balance;
+  const notify = () => { push('bank', 'Meine Bank', `Abbuchung −${euro(amount)} · ${text}\nKontostand: ${euro(bal)}`); sfx('debit'); };
   invalidate('phone', 'computer');
-  if (S.balance < 0) lose('money');
+  if (S.balance < 0) { notify(); lose('money'); return; }
+  after(BANK_DELAY, notify); // kurzer Versatz: erst Klick, dann Bank
 }
 
 export function credit(amount: number, text: string, notify = true) {
@@ -218,7 +234,11 @@ export function dismissPush(id: number) {
 
 export function mama(text: string, opts: { link?: ChatMsg['link']; voice?: string; nag?: boolean } = {}) {
   const { nag, ...rest } = opts;
-  S.chat.push({ id: nid(), from: 'mama', text, stamp: `Tag ${today()}`, ...rest });
+  // Schreibt Mama an einem neuen Tag, wandert die Trennlinie „Neue Nachrichten“ hierher.
+  const last = S.chat[S.chat.length - 1];
+  const id = nid();
+  if (!last || nowAbs() > last.abs) S.chatDivider = id;
+  S.chat.push({ id, from: 'mama', text, stamp: `Tag ${today()}`, abs: nowAbs(), ...rest });
   sfx(nag ? 'nag' : 'msg');
   if (S.phoneApp !== 'whatsapp') {
     S.unreadChat++;
@@ -227,7 +247,7 @@ export function mama(text: string, opts: { link?: ChatMsg['link']; voice?: strin
   invalidate('phone');
 }
 export function timmy(text: string) {
-  S.chat.push({ id: nid(), from: 'timmy', text, stamp: `Tag ${today()}` });
+  S.chat.push({ id: nid(), from: 'timmy', text, stamp: `Tag ${today()}`, abs: nowAbs() });
   sfx('sent');
   invalidate('phone');
 }
@@ -257,6 +277,7 @@ export function nextCharge(c: Contract) {
 // ---------- Entscheidungen ----------
 export function openDecision(d: Omit<Decision, 'elapsed' | 'duration' | 'nagIdx' | 'opened' | 'wait'>) {
   S.decisions.push({ ...d, opened: false, wait: 0, elapsed: 0, duration: DECISION_SECONDS, nagIdx: 0 });
+  if (S.thanks?.page === d.page) S.thanks = null;
   invalidate('top', 'computer', 'papers');
 }
 export const isOpen = (id: string) => S.decisions.some((d) => d.id === id);
@@ -266,9 +287,12 @@ export function closeDecision(id: string) {
   const i = S.decisions.findIndex((d) => d.id === id);
   if (i < 0) return false;
   S.decisions.splice(i, 1);
+  hold(AFTER_TASK_HOLD);
   invalidate('top', 'computer', 'papers');
   return true;
 }
+export function showThanks(t: NonNullable<GameState['thanks']>) { S.thanks = t; invalidate('computer'); }
+export function closeThanks() { S.thanks = null; invalidate('computer'); }
 
 // ---------- Computer ----------
 export function openPage(page: string) {
@@ -276,6 +300,7 @@ export function openPage(page: string) {
   S.browserPage = page;
   S.computerApp = 'browser';
   S.finePrint = null;
+  if (S.thanks && S.thanks.page !== page) S.thanks = null;
   // Der Zeitbalken einer Aufgabe startet erst, wenn ihre Seite geöffnet wird.
   for (const d of S.decisions) if (d.page === page && !d.opened) { d.opened = true; d.nagIdx = 0; invalidate('top'); }
   hooks.ping();
@@ -337,9 +362,10 @@ export function tick(dt: number) {
     due.forEach((x) => x.fn());
   }
 
-  if (S.decisions.length || S.over) return;
+  const busy = () => S.decisions.length > 0 || S.over || S.clock < S.holdUntil;
+  if (busy()) return;
   runDue();
-  if (S.decisions.length || S.over) return;
+  if (busy()) return;
 
   // Leerlauf: Die Tage vergehen.
   S.t = Math.min(S.t + dt, MONTH_DAYS * DAY_SECONDS);
@@ -354,7 +380,7 @@ export function tick(dt: number) {
 /** Fällige Ereignisse nacheinander abarbeiten, bis eines eine Aufgabe öffnet. */
 function runDue() {
   const a = nowAbs();
-  while (!S.over && !S.decisions.length) {
+  while (!S.over && !S.decisions.length && S.clock >= S.holdUntil) {
     const i = S.scheduled.findIndex((s) => s.abs <= a);
     if (i < 0) break;
     const [s] = S.scheduled.splice(i, 1);

@@ -9,12 +9,17 @@ type Via = 'timmy' | 'mama';
 
 // ---------- Hilfen ----------
 /** Schließt die Entscheidung und verbucht Herzen. false, wenn sie schon zu war. */
-function decide(id: string, via: Via, yes: boolean) {
+function decide(id: string, via: Via, yes: boolean, hearts?: number) {
   if (!G.closeDecision(id)) return false;
-  G.changeHearts(via === 'mama' ? -1 : yes ? 1 : -1);
+  G.changeHearts(via === 'mama' ? -1 : (hearts ?? (yes ? 1 : -1)));
   return true;
 }
-const react = (text: string, delay = 1.6) => G.after(delay, () => G.mama(text));
+/** Mama antwortet erst ein paar Sekunden nach der Bank-Nachricht, damit beides lesbar bleibt. */
+const react = (text: string, delay = G.REACT_DELAY) => G.after(delay, () => G.mama(text));
+/** Danke-Seite im Browser, nur wenn Timmy selbst bestellt hat */
+function thanks(via: Via, page: string, emoji: string, title: string, ...lines: string[]) {
+  if (via === 'timmy') G.showThanks({ page, emoji, title, lines });
+}
 function btn(label: string, onclick: () => void, cls = '', enabled = true) {
   return h('button', { class: 'btn ' + cls, onclick, disabled: !enabled }, label);
 }
@@ -42,7 +47,7 @@ const ABOS: AboCfg[] = [
   {
     key: 'tonwelle', name: 'Tonwelle', url: 'www.tonwelle.de', logo: '🌊', color: '#13a88f', what: 'Musik hören',
     hero: 'Alle Songs. Alle Frequenzen. Überall.', price: 11.99,
-    trigger: 'Ich brauch JETZT meine Heilfrequenzen und Tokio Hotel!!! 🎶🔮🎸 Mach mir mal das Musikdings!!',
+    trigger: 'Kannst du mir Musik aufs Handy machen?? 🎶📱 Ich will JETZT Tokio Hotel und meine Heilfrequenzen hören!!! 🔮🎸',
     freeYes: 'Juhuuu 🎶 Tokio Hotel läuft!!! 💃💃💃',
     adsAgain: 'Die Werbung nervt!!! 😤📢 Nach jedem Lied kommt Zahnpasta-Werbung 🦷🦷 Mach das WEG!!',
     yes: 'DANKE Schatz 🥰🎧 Die 432-Hertz-Frequenzen heilen schon meine Aura ✨🔮',
@@ -104,6 +109,7 @@ function chooseAbo(cfg: AboCfg, opt: 'free' | 'premium' | 'trial' | 'no', via: V
   const st = aboState(cfg.key);
   if (opt === 'free') {
     st.plan = 'free';
+    thanks(via, 'abo:' + cfg.key, cfg.logo, `Willkommen bei ${cfg.name}!`, 'Du nutzt jetzt die kostenlose Version mit Werbung.');
     react(cfg.freeYes);
     G.inDays(7, () => adsFollowUp(cfg)); // Folgeereignis: „Die Werbung nervt!“
   } else if (opt === 'premium') {
@@ -112,12 +118,14 @@ function chooseAbo(cfg: AboCfg, opt: 'free' | 'premium' | 'trial' | 'no', via: V
     const c = G.addContract({ key: cfg.key, name: `${cfg.name} Premium`, kind: 'abo', startAbs: G.nowAbs() + 30, amount: () => cfg.price, desc: `${euro(cfg.price)} pro Monat` });
     G.sendMail(cfg.name, `Willkommen bei ${cfg.name} Premium!`,
       `Hallo!\n\nDanke für deinen Kauf. Wir haben heute ${euro(cfg.price)} abgebucht.\n\nDein Abo verlängert sich automatisch jeden Monat.\nNächste Abbuchung: ${G.dateLabel(c.startAbs)}, danach monatlich.\n\nKündigen kannst du jederzeit unter „Mein Konto“ auf ${cfg.url}.\n\nDein ${cfg.name}-Team`);
+    thanks(via, 'abo:' + cfg.key, cfg.logo, `Willkommen bei ${cfg.name} Premium!`, `${euro(cfg.price)} pro Monat. Dein Abo verwaltest du unter „Mein Konto“.`);
     react(cfg.yes);
   } else if (opt === 'trial') {
     st.plan = 'trial';
     const c = G.addContract({ key: cfg.key, name: `${cfg.name} Premium`, kind: 'abo', trial: true, startAbs: G.nowAbs() + 14, amount: () => cfg.price, desc: `${euro(cfg.price)} pro Monat nach Testphase` });
     G.sendMail(cfg.name, 'Deine Testphase hat begonnen 🎉',
       `Hallo!\n\nDeine 14 Tage ${cfg.name} Premium sind ab heute gratis.\n\nDie Testphase endet am ${G.dateLabel(c.startAbs)}. Danach verlängert sich dein Abo automatisch für ${euro(cfg.price)} pro Monat.\nErste Abbuchung: ${G.dateLabel(c.startAbs)}.\n\nDu kannst jederzeit unter „Mein Konto“ kündigen.\n\nDein ${cfg.name}-Team`);
+    thanks(via, 'abo:' + cfg.key, cfg.logo, 'Deine Testphase läuft! 🎉', '14 Tage Premium gratis. Dein Abo verwaltest du unter „Mein Konto“.');
     react(cfg.yes);
   } else {
     react(cfg.no);
@@ -244,6 +252,7 @@ function chooseHandy(k: HandyOffer['k'] | 'no', via: Via) {
     mail = `Tarif: FunkFix Fair\nMonatlicher Grundpreis: 19,99 €\nLaufzeit: 24 Monate\nAbbuchung: jeweils am 15. des Monats, erstmals am ${G.dateLabel(start)}.`;
   }
   G.sendMail('FunkFix GmbH', 'Ihre Vertragsbestätigung', `Sehr geehrte Kundin,\n\nvielen Dank für Ihren Vertragsabschluss bei MegaMarkt.\n\n${mail}\n\nIhre Vertragsdetails und Zusatzoptionen verwalten Sie im FunkFix-Kundenportal.\n\nMit freundlichen Grüßen\nIhr FunkFix-Team`);
+  thanks(via, 'megamarkt', '📱', 'Danke für deine Bestellung!', `Phonix 15 mit Tarif „${tarif}“.`, 'Die Vertragsbestätigung kommt per Mail.');
   react(via === 'mama' ? 'Ich hab das mit dem 1 € genommen, war ja quasi geschenkt 🤑📱✨' : 'OMG das neue Handy!!! 😍📱✨ Ich mach gleich 100 Selfies 🤳🤳🤳');
 }
 
@@ -270,12 +279,9 @@ page('funkfix', { url: 'www.funkfix.de/kundenportal', title: 'FunkFix', icon: '�
 
 function scheduleFunkLetter(month: number, day: number) {
   G.at(month, day, () => {
-    G.sendPaper({
-      kind: 'brief', from: 'FunkFix GmbH', title: 'Rechnung: Zusatzleistungen',
-      body: `Sehr geehrte Kundin,\n\nüber Ihre Mobilfunkrechnung wurden folgende Leistungen abgerechnet:\n\n• Datenautomatik: 3 × 1 GB à 4,99 € = 14,97 €\n• Drittanbieter „GemGame Diamanten-Abo“ = 12,53 €\n\nGesamtbetrag: 27,50 €\nDer Betrag wird am Tag ${day + 2} von Ihrem Konto abgebucht.\n\nDatenautomatik und Drittanbieterdienste verwalten Sie im Kundenportal unter www.funkfix.de/kundenportal.\n\nMit freundlichen Grüßen\nIhr FunkFix-Team`,
-      big: '27,50 €',
-    });
-    G.mama('Timmy, da kam ein Brief von FunkFix 😱📄 27,50 €?!? Ich hab nur ein paar Diamanten in meinem Edelstein-Spiel gekauft 💎💎💎 und das Internet war plötzlich wieder schnell 🤷‍♀️', { link: { label: 'FunkFix Kundenportal', page: 'funkfix' } });
+    G.sendMail('FunkFix GmbH', 'Rechnung: Zusatzleistungen 27,50 €',
+      `Sehr geehrte Kundin,\n\nüber Ihre Mobilfunkrechnung wurden folgende Leistungen abgerechnet:\n\n• Datenautomatik: 3 × 1 GB à 4,99 € = 14,97 €\n• Drittanbieter „GemGame Diamanten-Abo“ = 12,53 €\n\nGesamtbetrag: 27,50 €\nDer Betrag wird am Tag ${day + 2} von Ihrem Konto abgebucht.\n\nDatenautomatik und Drittanbieterdienste verwalten Sie im Kundenportal unter www.funkfix.de/kundenportal.\n\nMit freundlichen Grüßen\nIhr FunkFix-Team`);
+    G.mama('Timmy, FunkFix hat mir eine Rechnung gemailt 😱📧 27,50 €?!? Ich hab nur ein paar Diamanten in meinem Edelstein-Spiel gekauft 💎💎💎 und das Internet war plötzlich wieder schnell 🤷‍♀️', { link: { label: 'FunkFix Kundenportal', page: 'funkfix' } });
   });
   G.at(month, day + 2, () => G.pay(27.5, 'FunkFix Zusatzleistungen'));
   // Wer nichts ändert, zahlt bis Monatsende erneut – und danach jeden Monat.
@@ -378,6 +384,7 @@ function chooseRate(opt: 'now' | 'four' | 'thirty' | 'later' | 'no', via: Via) {
       G.sendMail('PayLater', 'Mahnung', `Deine Rechnung über ${euro(p)} war am ${G.dateLabel(due)} fällig.\nWir haben ${euro(p)} plus 9,95 € Mahngebühr eingezogen.\n\nDein PayLater-Team`);
     });
   }
+  thanks(via, 'sunny', cfg.emoji, 'Danke für deine Bestellung! 💫', `${cfg.item} ist unterwegs.`, 'Alle Infos zur Zahlung kommen per Mail.');
   react(via === 'mama' ? 'Ich hab die Mini-Rate genommen!! Merkt man gar nicht 🥰🔮' : cfg.yes);
 }
 
@@ -459,17 +466,7 @@ function cartTotals(cart: CartItem[]) {
 page('shopshop', { url: 'www.shopshop.com', title: 'ShopShop', icon: '🛍️', render: shopPage });
 
 function scheduleShop(cfg: ShopCfg, month: number, day: number, prospektDay: number) {
-  G.at(month, prospektDay, () => {
-    G.sendPaper({
-      kind: 'prospekt', from: cfg.prospekt.from, title: `Prospekt: ${cfg.prospekt.from}`,
-      body: cfg.prospekt.text, big: `${cfg.emoji} ${cfg.item} · ${euro(cfg.prospekt.price)}`,
-      actions: [{
-        label: `${cfg.item} hier kaufen (${euro(cfg.prospekt.price)})`,
-        enabled: () => G.isOpen('shop') && S.flags.shop?.key === cfg.key,
-        run: () => chooseShop('prospekt', 'timmy'),
-      }],
-    });
-  });
+  void prospektDay; // Prospekte im Papierstapel kommen später wieder
   G.at(month, day, () => {
     const st: ShopState = { key: cfg.key, cart: [{ uid: G.nid(), name: cfg.item, emoji: cfg.emoji, price: cfg.price, main: true }], lastAdd: 0, lastAddAt: 0 };
     S.flags.shop = st;
@@ -509,6 +506,7 @@ function chooseShop(opt: 'order' | 'prospekt' | 'no', via: Via) {
     G.pay(t.total, 'ShopShop Bestellung');
     G.sendMail('ShopShop', 'Deine Bestellung ist unterwegs 🚀',
       `Danke für deine Bestellung!\n\n${st.cart.map((c) => `• ${c.name}: ${euro(c.price)}`).join('\n')}\nVersand: ${euro(t.ship)}\n\nGesamt: ${euro(t.total)}\n\nLieferzeit: 3–6 Wochen.\nDein ShopShop-Team`);
+    thanks(via, 'shopshop', '📦', 'Danke für deine Bestellung!', ...st.cart.map((c) => `${c.emoji} ${c.name}`), `Gesamt: ${euro(t.total)} · Lieferzeit 3–6 Wochen`);
     react(via === 'mama' ? 'Hab noch ein paar Sachen dazugepackt 😍🛒 Lohnt sich ja wegen Versand!!' : st.cart.length > 1 ? `${cfg.yes} Und die anderen Sachen erst 😍📦` : cfg.yes);
   } else {
     G.inDays(1, () => G.pay(cfg.prospekt.price, cfg.prospekt.from));
@@ -557,7 +555,7 @@ const extraCard = (e: (typeof EXTRAS)[number]) =>
 // =====================================================================
 // Einfache Ereignisse ohne Falle: Essen bestellen, Geschenk für Oma
 // =====================================================================
-interface SimpleItem { k: string; name: string; emoji: string; price: number; react: string }
+interface SimpleItem { k: string; name: string; emoji: string; price: number; react: string; /** Herzen für diese Wahl, Standard +1 */ hearts?: number }
 interface SimpleCfg {
   id: string; url: string; site: string; icon: string; color: string; claim: string; todo: string; todoEmoji: string;
   triggers: string[]; items: SimpleItem[]; noLabel: string; noReact: string; timeoutKey: string; idleText: string;
@@ -572,7 +570,6 @@ const SIMPLE: Record<'food' | 'gift', SimpleCfg> = {
       'Im Kühlschrank liegen nur noch Heilsteine 💎🧊 Bestell uns Essen!!!',
     ],
     items: [
-      { k: 'obst', name: 'Obstkorb', emoji: '🍎', price: 8.5, react: 'Vitamine für die Aura 🍓🍌✨ Ich fühl mich schon leichter!!' },
       { k: 'schoko', name: 'Schokocreme', emoji: '🍫', price: 3.99, react: 'Seelenfutter 🍫😋 Selbstliebe geht durch den Magen!!! 💕' },
       { k: 'linsen', name: 'Linsensuppe', emoji: '🥣', price: 6.9, react: 'Linsen sind gut fürs Wurzelchakra 🌱🥣 Hat Sunny gesagt!' },
       { k: 'fleisch', name: 'Zwei Kilo Fleisch', emoji: '🥩', price: 24.9, react: 'ZWEI KILO?? 😳🥩 Okay... wir grillen!!! 🔥🔥 Ich lad die Nachbarn ein 🎉' },
@@ -581,13 +578,13 @@ const SIMPLE: Record<'food' | 'gift', SimpleCfg> = {
   },
   gift: {
     id: 'gift', url: 'www.blumen-und-glueck.de', site: 'Blumen & Glück', icon: '🎁', color: '#e0567a', claim: 'Geschenke mit Herz · Lieferung morgen',
-    todo: 'Geschenk für Oma', todoEmoji: '🎂', timeoutKey: 'wellness', idleText: 'Gerade hat niemand Geburtstag.',
-    triggers: ['Oma hat übermorgen Geburtstag!!! 🎂👵 Such du was Schönes aus, du hast so einen guten Geschmack 🥰🎁'],
+    todo: 'Geschenk für Oma', todoEmoji: '🎂', timeoutKey: 'kette', idleText: 'Gerade hat niemand Geburtstag.',
+    triggers: ['Oma hat übermorgen Geburtstag!!! 🎂👵 Such ihr was RICHTIG Schönes aus, sie hat es verdient!! Nicht so knauserig, okay? Man lebt nur einmal 💎✨'],
+    // Mama will verschwenden: billig kostet ein Herz, mittel ist neutral, teuer bringt eins.
     items: [
-      { k: 'blumen', name: 'Tulpenstrauß', emoji: '🌷', price: 14.9, react: 'Oma liebt Tulpen!!! 🌷🥹 Du bist so aufmerksam, mein Schatz' },
-      { k: 'pralinen', name: 'Pralinen', emoji: '🍬', price: 7.99, react: 'Pralinen gehen IMMER 🍫👵 Ich ess nur eine. Oder zwei. 😇' },
-      { k: 'puzzle', name: 'Puzzle „Alpenglühen“', emoji: '🧩', price: 12.99, react: '1000 Teile Alpen 🏔️🧩 Da ist Oma bis Weihnachten beschäftigt 😂' },
-      { k: 'wellness', name: 'Wellness-Gutschein', emoji: '🧖‍♀️', price: 29.9, react: 'Ein Wellness-Gutschein!!! 🧖‍♀️✨ Vielleicht nimmt sie mich ja mit 😍' },
+      { k: 'bonbons', name: 'Tüte Bonbons', emoji: '🍬', price: 1.99, hearts: -1, react: 'Eine Tüte BONBONS?! 😳🍬 Timmy, sei doch nicht so geizig!! Oma hat uns die Couch geschenkt!!! 😤' },
+      { k: 'tulpen', name: 'Tulpenstrauß', emoji: '🌷', price: 12.9, hearts: 0, react: 'Tulpen sind schön 🌷😊 ... Hätte ruhig auch was Größeres sein dürfen, aber okay.' },
+      { k: 'kette', name: 'Goldkette mit Herz', emoji: '💎', price: 89, hearts: 1, react: 'Eine GOLDKETTE!!! 💎😭 Oma wird weinen vor Glück!!! Du hast so ein großes Herz, genau wie ich 🥹💖' },
     ],
     noLabel: 'Nein, Mama. Wir malen ihr eine Karte.', noReact: 'Dann kriegt Oma eben eine selbstgemalte Karte 🖍️😒 Wie im Kindergarten.',
   },
@@ -605,12 +602,13 @@ function scheduleSimple(cfg: SimpleCfg, month: number, day: number) {
   });
 }
 
-/** Jede Ja-Wahl bringt ein Herz – nur Mamas Antwort ist unterschiedlich. */
+/** Ja bringt normalerweise ein Herz; einzelne Waren können mehr oder weniger bringen. */
 function chooseSimple(cfg: SimpleCfg, k: string, via: Via) {
-  if (!decide(cfg.id, via, k !== 'no')) return;
   const f = cfg.items.find((x) => x.k === k);
+  if (!decide(cfg.id, via, !!f, f?.hearts)) return;
   if (!f) { react(cfg.noReact); return; }
   G.pay(f.price, `${cfg.site} ${f.name}`);
+  thanks(via, cfg.id, f.emoji, 'Danke für deine Bestellung!', `${f.name} · ${euro(f.price)}`);
   react(f.react);
 }
 
@@ -619,7 +617,7 @@ function simplePage(cfg: SimpleCfg) {
   return h('div', { class: 'site food', style: { '--brand': cfg.color } },
     h('div', { class: 'food-head' }, h('div', { class: 'food-logo' }, `${cfg.icon} ${cfg.site}`), h('div', {}, cfg.claim)),
     idle(open, cfg.idleText),
-    h('div', { class: 'food-grid' }, cfg.items.map((f) => h('div', { class: 'food-card' },
+    h('div', { class: 'food-grid', style: { gridTemplateColumns: `repeat(${cfg.items.length}, 1fr)` } }, cfg.items.map((f) => h('div', { class: 'food-card' },
       h('div', { class: 'food-img' }, f.emoji), h('h3', {}, f.name), h('div', { class: 'food-price' }, euro(f.price)),
       btn('Bestellen', () => chooseSimple(cfg, f.k, 'timmy'), 'primary', open)))),
     h('div', { class: 'no-row' }, btn(cfg.noLabel, () => chooseSimple(cfg, 'no', 'timmy'), 'no', open)));
@@ -649,8 +647,13 @@ const FLAVOR: { text?: string; voice?: string }[] = [
   { voice: 'Schatz, Sunny sagt, Geld ist nur Energie. Also eigentlich sind wir voll reich. Energetisch. Hab dich lieb!' },
   { text: '🍀🍀 Diese Glücks-Kleeblatt-Nachricht wurde 1.000.000 Mal geteilt!!! Wer sie nicht teilt, verliert seine Socken 🧦😱' },
 ];
+/** Plaudernachricht von Mama. Danach steht der Kalender kurz, damit man sie in Ruhe lesen kann. */
 function flavor(month: number, day: number, i: number) {
-  G.at(month, day, () => { const f = FLAVOR[i % FLAVOR.length]; G.mama(f.text ?? '', f.voice ? { voice: f.voice } : {}); });
+  G.at(month, day, () => {
+    const f = FLAVOR[i % FLAVOR.length];
+    G.mama(f.text ?? '', f.voice ? { voice: f.voice } : {});
+    G.hold(7);
+  });
 }
 
 // =====================================================================
@@ -662,27 +665,31 @@ G.hooks.setupMonth = (m: number) => {
       kind: 'zettel', from: 'Mama', title: 'Zettel von Mama 💖',
       body: 'Hallo mein Schatz!\n\nDu kümmerst dich ab jetzt um unser Geld, ja? Du kannst das so gut mit dem Technikkram 🤓\n\nJeden Monat haben wir 300 € Haushaltsgeld. Die Miete ist schon bezahlt.\nIch schick dir alles per WhatsApp! 📱\n\nBitte nicht ins Minus, sonst wird der Vermieter sauer 😬\n\nKuss, Mama 😘😘😘\n\nPS: Sunny sagt, Geld ist nur Energie ✨',
     });
-    // Ruhiger Einstieg: erst ein paar Tage zum Umschauen, dann zwei Aufgaben ohne Falle.
-    G.at(1, 5, () => G.mama('Guten Morgen mein Schatz ☀️💖 Du bist doch mein kleines Tech-Genie 🤓 Ich schick dir heute ein paar Sachen, ok? 😘😘'));
-    scheduleSimple(SIMPLE.food, 1, 7);
-    scheduleSimple(SIMPLE.gift, 1, 9);
-    scheduleAbo(ABOS[0], 1, 10);
-    flavor(1, 12, 0);
-    scheduleHandy(1, 13);
-    scheduleRate(RATEN[0], 1, 16);
-    scheduleShop(SHOPS[0], 1, 18, 1); // Prospekt liegt schon ab Tag 1 auf dem Tisch
-    scheduleFunkLetter(1, 19);
-    flavor(1, 22, 3);
-    flavor(1, 26, 2);
+    // Ruhiger Einstieg: ein paar Tage zum Umschauen. Ab Mamas erster Nachricht steht der
+    // Kalender; nach einer Atempause kommt die erste Aufgabe noch am selben Tag.
+    G.at(1, 5, () => {
+      G.mama('Guten Morgen mein Schatz ☀️💖 Du bist doch mein kleines Tech-Genie 🤓 Ich schick dir heute ein paar Sachen, ok? 😘😘');
+      G.hold(10);
+    });
+    scheduleSimple(SIMPLE.food, 1, 5);
+    scheduleSimple(SIMPLE.gift, 1, 8);
+    scheduleAbo(ABOS[0], 1, 11);
+    flavor(1, 11, 0); // kommt nach der Musik-Aufgabe, 3 Tage vor dem Handy
+    scheduleHandy(1, 14);
+    scheduleRate(RATEN[0], 1, 17);
+    scheduleShop(SHOPS[0], 1, 20, 1); // Prospekt liegt schon ab Tag 1 auf dem Tisch
+    scheduleFunkLetter(1, 22);
+    flavor(1, 25, 3);
+    flavor(1, 27, 2);
   } else {
     const v = (m - 1) % 3;
     scheduleSimple(SIMPLE.food, m, 3);
-    scheduleAbo(ABOS[v], m, 6);
-    scheduleRate(RATEN[v], m, 10);
-    scheduleShop(SHOPS[v], m, 14, 11);
-    flavor(m, 2, m * 3);
+    scheduleAbo(ABOS[v], m, 7);
+    scheduleRate(RATEN[v], m, 11);
+    scheduleShop(SHOPS[v], m, 15, 12);
+    flavor(m, 7, m * 3); // nach der Abo-Aufgabe
     flavor(m, 18, m * 3 + 1);
     flavor(m, 25, m * 3 + 2);
-    if (m === 2) G.at(m, 1, () => G.mama('Neuer Monat, neues Ich!!! 🌱✨ Sunny sagt, diesen Monat manifestieren wir Fülle 💸💸'));
+    if (m === 2) G.at(m, 1, () => { G.mama('Neuer Monat, neues Ich!!! 🌱✨ Sunny sagt, diesen Monat manifestieren wir Fülle 💸💸'); G.hold(7); });
   }
 };
