@@ -123,6 +123,8 @@ export function inDays(n: number, fn: () => void) { atAbs(nowAbs() + n, fn); }
 export function after(sec: number, fn: () => void) { S.timers.push({ at: S.clock + sec, fn }); }
 /** Kalender für ein paar Sekunden anhalten, damit der Spieler durchatmen und lesen kann. */
 export function hold(sec: number) { S.holdUntil = Math.max(S.holdUntil, S.clock + sec); }
+/** Lesepause, die den Rest des aktuellen Tages ersetzt (nach Aufgaben und Plaudernachrichten). */
+export function restPause(sec = AFTER_TASK_HOLD) { hold(sec); S.skipRestOfDay = true; }
 /** Pause nach jeder erledigten Aufgabe, bevor die Tage weiterlaufen */
 export const AFTER_TASK_HOLD = 6;
 /** Pause zwischen Bestellen und Bank-Push und zwischen Bank-Push und Mamas Antwort */
@@ -306,8 +308,7 @@ export function closeDecision(id: string) {
   const i = S.decisions.findIndex((d) => d.id === id);
   if (i < 0) return false;
   S.decisions.splice(i, 1);
-  hold(AFTER_TASK_HOLD);
-  S.skipRestOfDay = true;
+  restPause();
   invalidate('top', 'computer', 'papers');
   return true;
 }

@@ -652,7 +652,7 @@ function flavor(month: number, day: number, i: number) {
     if (S.flags['slot:' + G.abs(month, day)]) return;
     const f = FLAVOR[i % FLAVOR.length];
     G.mama(f.text ?? '', f.voice ? { voice: f.voice } : {});
-    G.hold(7);
+    G.restPause(); // wie nach einer Aufgabe: 6 s, ersetzt den Rest des Tages
   });
 }
 
